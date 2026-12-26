@@ -1,0 +1,51 @@
+package com.example.smsrelay.data
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface RuleDao {
+    @Query("SELECT * FROM rules ORDER BY id ASC")
+    fun observeAll(): Flow<List<RuleEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(rule: RuleEntity): Long
+
+    @Update
+    suspend fun update(rule: RuleEntity)
+
+    @Delete
+    suspend fun delete(rule: RuleEntity)
+}
+
+@Dao
+interface TargetDao {
+    @Query("SELECT * FROM targets ORDER BY id ASC")
+    fun observeAll(): Flow<List<TargetEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(target: TargetEntity): Long
+
+    @Update
+    suspend fun update(target: TargetEntity)
+
+    @Delete
+    suspend fun delete(target: TargetEntity)
+}
+
+@Dao
+interface LogDao {
+    @Query("SELECT * FROM logs ORDER BY timestamp DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 200): Flow<List<LogEntity>>
+
+    @Insert
+    suspend fun insert(log: LogEntity)
+
+    @Query("DELETE FROM logs")
+    suspend fun clear()
+}
