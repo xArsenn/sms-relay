@@ -1,5 +1,7 @@
 package com.example.smsrelay.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -31,14 +33,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.smsrelay.data.DingtalkConfig
 import com.example.smsrelay.data.EmailConfig
 import com.example.smsrelay.data.FeishuConfig
 import com.example.smsrelay.data.GenericConfig
+import com.example.smsrelay.data.NtfyConfig
+import com.example.smsrelay.data.PushplusConfig
+import com.example.smsrelay.data.ServerchanConfig
 import com.example.smsrelay.data.TargetConfig
 import com.example.smsrelay.data.TargetEntity
 import com.example.smsrelay.data.TargetType
+import com.example.smsrelay.data.TelegramConfig
 import com.example.smsrelay.data.WecomConfig
 
 @Composable
@@ -80,6 +87,11 @@ fun TargetsScreen(
                                 onSave(target.copy(enabled = it))
                             })
                         }
+                        if (target.template.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("独立消息模板", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
                         Spacer(Modifier.height(8.dp))
                         Row {
                             TextButton(onClick = { onTest(target) }) { Text("发送测试") }
@@ -95,7 +107,7 @@ fun TargetsScreen(
             if (targets.isEmpty()) {
                 item {
                     Text(
-                        "还没有转发通道。点击右下角按钮，添加邮箱或企业微信 / 钉钉 / 飞书群机器人。",
+                        "还没有转发通道。点击右下角按钮，添加邮箱、企微/钉钉/飞书群机器人、ntfy、Telegram 或微信推送通道。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -117,7 +129,7 @@ fun TargetsScreen(
 }
 
 private fun fieldsFrom(target: TargetEntity?): Map<String, String> {
-    if (target == null) return mapOf("smtpPort" to "465", "security" to "SSL")
+    if (target == null) return mapOf("smtpPort" to "465", "security" to "SSL", "serverUrl" to "https://ntfy.sh")
     return when (val c = TargetConfig.fromJson(target.type, target.configJson)) {
         is EmailConfig -> mapOf(
             "smtpHost" to c.smtpHost, "smtpPort" to c.smtpPort.toString(),
@@ -127,7 +139,14 @@ private fun fieldsFrom(target: TargetEntity?): Map<String, String> {
         is WecomConfig -> mapOf("webhookUrl" to c.webhookUrl)
         is DingtalkConfig -> mapOf("webhookUrl" to c.webhookUrl, "secret" to c.secret)
         is FeishuConfig -> mapOf("webhookUrl" to c.webhookUrl, "secret" to c.secret)
-        is GenericConfig -> mapOf("webhookUrl" to c.webhookUrl, "headers" to c.headers)
+        is GenericConfig -> mapOf(
+            "webhookUrl" to c.webhookUrl, "headers" to c.headers,
+            "payloadTemplate" to c.payloadTemplate
+        )
+        is NtfyConfig -> mapOf("serverUrl" to c.serverUrl, "topic" to c.topic, "token" to c.token)
+        is TelegramConfig -> mapOf("botToken" to c.botToken, "chatId" to c.chatId)
+        is ServerchanConfig -> mapOf("sendKey" to c.sendKey)
+        is PushplusConfig -> mapOf("token" to c.token, "topic" to c.topic)
         else -> emptyMap()
     }
 }
@@ -143,25 +162,32 @@ private fun TargetEditorDialog(
     var type by remember { mutableStateOf(initial?.type ?: TargetType.WECOM) }
     var enabled by remember { mutableStateOf(initial?.enabled ?: true) }
     var fields by remember { mutableStateOf(fieldsFrom(initial)) }
+    var template by remember { mutableStateOf(initial?.template ?: "") }
 
     @Composable
-    fun field(key: String, label: String, password: Boolean = false) {
+    fun field(key: String, label: String, password: Boolean = false, singleLine: Boolean = true) {
         OutlinedTextField(
             value = fields[key].orEmpty(),
             onValueChange = { fields = fields + (key to it) },
             label = { Text(label) },
-            singleLine = true,
-            visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            singleLine = singleLine,
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
     }
 
     val url = fields["webhookUrl"].orEmpty().trim()
+    val serverUrl = fields["serverUrl"].orEmpty().trim()
     val valid = when (type) {
         TargetType.EMAIL -> fields["smtpHost"].orBlank() && fields["to"].orBlank() &&
             fields["smtpPort"].orEmpty().toIntOrNull() != null
         TargetType.GENERIC -> url.startsWith("http://") || url.startsWith("https://")
+        TargetType.NTFY -> (serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) &&
+            fields["topic"].orBlank()
+        TargetType.TELEGRAM -> fields["botToken"].orBlank() && fields["chatId"].orBlank()
+        TargetType.SERVERCHAN -> fields["sendKey"].orBlank()
+        TargetType.PUSHPLUS -> fields["token"].orBlank()
         else -> url.startsWith("https://")
     }
 
@@ -169,7 +195,7 @@ private fun TargetEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "新建转发通道" else "编辑转发通道") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
                     label = { Text("通道名称") }, singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -181,8 +207,13 @@ private fun TargetEditorDialog(
                             selected = type == t,
                             onClick = {
                                 type = t
-                                fields = if (t == TargetType.EMAIL) mapOf("smtpPort" to "465", "security" to "SSL")
-                                else mapOf("webhookUrl" to fields["webhookUrl"].orEmpty())
+                                fields = if (t == TargetType.EMAIL) {
+                                    mapOf("smtpPort" to "465", "security" to "SSL")
+                                } else if (t == TargetType.NTFY) {
+                                    mapOf("serverUrl" to "https://ntfy.sh")
+                                } else {
+                                    fields.filterKeys { it == "webhookUrl" }
+                                }
                             },
                             label = { Text(TargetType.labels[t] ?: t) }
                         )
@@ -220,8 +251,35 @@ private fun TargetEditorDialog(
                     }
                     TargetType.GENERIC -> {
                         field("webhookUrl", "Webhook URL")
-                        field("headers", "自定义请求头（每行 Key: Value，可留空）")
+                        field("headers", "自定义请求头（每行 Key: Value，可留空）", singleLine = false)
+                        field("payloadTemplate", "自定义 JSON 请求体（可留空，支持 {content} {sender} {body} {timestamp} {device} {sim}）", singleLine = false)
                     }
+                    TargetType.NTFY -> {
+                        field("serverUrl", "ntfy 服务地址（如 https://ntfy.sh）")
+                        field("topic", "topic 名称")
+                        field("token", "访问令牌（可选）", password = true)
+                    }
+                    TargetType.TELEGRAM -> {
+                        field("botToken", "Bot Token")
+                        field("chatId", "Chat ID")
+                    }
+                    TargetType.SERVERCHAN -> field("sendKey", "Server 酱 SendKey")
+                    TargetType.PUSHPLUS -> {
+                        field("token", "PushPlus Token")
+                        field("topic", "群组编码（可选）")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = template, onValueChange = { template = it },
+                    label = { Text("通道独立模板（留空用全局模板）") },
+                    supportingText = { Text("变量：{sender} {body} {time} {device} {sim}") },
+                    singleLine = false, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = enabled, onCheckedChange = { enabled = it })
+                    Text("启用此通道")
                 }
             }
         },
@@ -242,7 +300,19 @@ private fun TargetEditorDialog(
                         TargetType.WECOM -> WecomConfig(url)
                         TargetType.DINGTALK -> DingtalkConfig(url, fields["secret"].orEmpty().trim())
                         TargetType.FEISHU -> FeishuConfig(url, fields["secret"].orEmpty().trim())
-                        TargetType.GENERIC -> GenericConfig(url, fields["headers"].orEmpty())
+                        TargetType.GENERIC -> GenericConfig(
+                            url, fields["headers"].orEmpty(), fields["payloadTemplate"].orEmpty()
+                        )
+                        TargetType.NTFY -> NtfyConfig(
+                            serverUrl, fields["topic"].orEmpty().trim(), fields["token"].orEmpty().trim()
+                        )
+                        TargetType.TELEGRAM -> TelegramConfig(
+                            fields["botToken"].orEmpty().trim(), fields["chatId"].orEmpty().trim()
+                        )
+                        TargetType.SERVERCHAN -> ServerchanConfig(fields["sendKey"].orEmpty().trim())
+                        TargetType.PUSHPLUS -> PushplusConfig(
+                            fields["token"].orEmpty().trim(), fields["topic"].orEmpty().trim()
+                        )
                         else -> WecomConfig(url)
                     }
                     onSave(
@@ -251,7 +321,9 @@ private fun TargetEditorDialog(
                             name = name.ifBlank { TargetType.labels[type] ?: "通道" },
                             type = type,
                             configJson = config.toJson(),
-                            enabled = enabled
+                            enabled = enabled,
+                            template = template,
+                            payloadTemplate = if (type == TargetType.GENERIC) fields["payloadTemplate"].orEmpty() else ""
                         )
                     )
                 }

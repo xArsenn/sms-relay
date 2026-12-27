@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -38,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.smsrelay.data.RuleEntity
+import com.example.smsrelay.data.RuleMode
 import com.example.smsrelay.data.TargetEntity
 import org.json.JSONArray
 
@@ -67,7 +67,7 @@ fun RulesScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
             ) { Text("模拟收到一条测试短信") }
             Text(
-                "规则按正则匹配发件人与正文；留空表示不限。命中后转发到所选通道。",
+                "规则按优先级从小到大依次匹配，可选正则或包含模式；「命中即停」可阻止后续规则继续转发。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
@@ -87,12 +87,18 @@ fun RulesScreen(
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "发件人正则：${rule.senderPattern.ifBlank { "任意" }}",
+                                "${RuleMode.labels[rule.matchMode] ?: "正则匹配"} · 优先级 ${rule.priority}" +
+                                    if (rule.stopOnMatch) " · 命中即停" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "发件人：${rule.senderPattern.ifBlank { "任意" }}",
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "正文正则：${rule.bodyPattern.ifBlank { "任意" }}",
+                                "正文：${rule.bodyPattern.ifBlank { "任意" }}",
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
@@ -145,9 +151,15 @@ private fun RuleEditorDialog(
     var body by remember { mutableStateOf(initial?.bodyPattern ?: "") }
     var selected by remember { mutableStateOf(initial?.targetIds()?.toSet() ?: emptySet<Long>()) }
     var enabled by remember { mutableStateOf(initial?.enabled ?: true) }
+    var matchMode by remember { mutableStateOf(initial?.matchMode ?: RuleMode.REGEX) }
+    var priority by remember { mutableStateOf((initial?.priority ?: 100).toString()) }
+    var stopOnMatch by remember { mutableStateOf(initial?.stopOnMatch ?: false) }
 
-    val senderInvalid = sender.isNotBlank() && runCatching { Regex(sender) }.isFailure
-    val bodyInvalid = body.isNotBlank() && runCatching { Regex(body) }.isFailure
+    val senderInvalid = matchMode == RuleMode.REGEX && sender.isNotBlank() &&
+        runCatching { Regex(sender) }.isFailure
+    val bodyInvalid = matchMode == RuleMode.REGEX && body.isNotBlank() &&
+        runCatching { Regex(body) }.isFailure
+    val priorityInvalid = priority.toIntOrNull() == null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -159,20 +171,47 @@ private fun RuleEditorDialog(
                     label = { Text("规则名称") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
+                Text("匹配方式：", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(RuleMode.REGEX, RuleMode.CONTAINS).forEach { mode ->
+                        FilterChip(
+                            selected = matchMode == mode,
+                            onClick = { matchMode = mode },
+                            label = { Text(RuleMode.labels[mode] ?: mode) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = sender, onValueChange = { sender = it },
-                    label = { Text("发件人正则（留空=任意）") },
+                    label = {
+                        Text(if (matchMode == RuleMode.CONTAINS) "发件人包含（留空=任意）" else "发件人正则（留空=任意）")
+                    },
                     supportingText = if (senderInvalid) ({ Text("正则表达式不合法") }) else null,
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = body, onValueChange = { body = it },
-                    label = { Text("正文正则（留空=任意）") },
+                    label = {
+                        Text(if (matchMode == RuleMode.CONTAINS) "正文包含（留空=任意）" else "正文正则（留空=任意）")
+                    },
                     supportingText = if (bodyInvalid) ({ Text("正则表达式不合法") }) else null,
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = priority, onValueChange = { priority = it },
+                    label = { Text("优先级（数字越小越先执行）") },
+                    supportingText = if (priorityInvalid) ({ Text("请输入整数") }) else null,
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = stopOnMatch, onCheckedChange = { stopOnMatch = it })
+                    Text("命中即停（不再检查后续规则）")
+                }
+                Spacer(Modifier.height(4.dp))
                 Text("转发到以下通道：", style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(4.dp))
                 if (targets.isEmpty()) {
@@ -200,7 +239,7 @@ private fun RuleEditorDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !senderInvalid && !bodyInvalid,
+                enabled = !senderInvalid && !bodyInvalid && !priorityInvalid,
                 onClick = {
                     onSave(
                         RuleEntity(
@@ -209,7 +248,10 @@ private fun RuleEditorDialog(
                             senderPattern = sender.trim(),
                             bodyPattern = body.trim(),
                             targetIdsJson = JSONArray(selected.toList()).toString(),
-                            enabled = enabled
+                            enabled = enabled,
+                            matchMode = matchMode,
+                            priority = priority.toIntOrNull() ?: 100,
+                            stopOnMatch = stopOnMatch
                         )
                     )
                 }

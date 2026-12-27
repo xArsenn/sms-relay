@@ -1,12 +1,19 @@
 package com.example.smsrelay.forwarder
 
 import android.util.Base64
+import com.example.smsrelay.data.DingtalkConfig
 import com.example.smsrelay.data.FeishuConfig
 import com.example.smsrelay.data.GenericConfig
+import com.example.smsrelay.data.NtfyConfig
+import com.example.smsrelay.data.Preferences
+import com.example.smsrelay.data.PushplusConfig
+import com.example.smsrelay.data.ServerchanConfig
 import com.example.smsrelay.data.TargetConfig
+import com.example.smsrelay.data.TelegramConfig
 import com.example.smsrelay.data.WecomConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,14 +33,28 @@ data class ForwardPayload(
     val sender: String,
     val body: String,
     val timestamp: Long,
-    val deviceLabel: String
+    val deviceLabel: String,
+    val simLabel: String = "",
+    val template: String = ""
 ) {
-    fun formatted(): String = buildString {
-        appendLine("【短信转发 · $deviceLabel】")
-        appendLine("发件人：$sender")
-        appendLine("时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(timestamp))}")
-        appendLine("内容：")
-        append(body)
+    val timeText: String
+        get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(timestamp))
+
+    /** 按模板一次性替换变量，避免正文里包含占位符时被二次替换 */
+    fun formatted(): String {
+        val tpl = template.ifBlank { Preferences.DEFAULT_TEMPLATE }
+        val vars = mapOf(
+            "{sender}" to sender,
+            "{body}" to body,
+            "{time}" to timeText,
+            "{device}" to deviceLabel,
+            "{sim}" to simLabel
+        )
+        return VARIABLES.replace(tpl) { vars[it.value] ?: it.value }
+    }
+
+    companion object {
+        private val VARIABLES = Regex("\\{(sender|body|time|device|sim)\\}")
     }
 }
 
@@ -65,6 +86,34 @@ private suspend fun postJson(url: String, json: String, extraHeaders: Map<String
         }
     }
 
+private suspend fun postText(url: String, text: String, extraHeaders: Map<String, String> = emptyMap()): String =
+    withContext(Dispatchers.IO) {
+        val body = text.toRequestBody("text/plain; charset=utf-8".toMediaType())
+        val builder = Request.Builder().url(url).post(body)
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+        Http.client.newCall(builder.build()).execute().use { response ->
+            val result = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw ForwardException("HTTP ${response.code}: ${result.take(200)}")
+            }
+            result
+        }
+    }
+
+private suspend fun postForm(url: String, params: Map<String, String>): String =
+    withContext(Dispatchers.IO) {
+        val form = FormBody.Builder().apply {
+            params.forEach { (k, v) -> add(k, v) }
+        }.build()
+        Http.client.newCall(Request.Builder().url(url).post(form).build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw ForwardException("HTTP ${response.code}: ${text.take(200)}")
+            }
+            text
+        }
+    }
+
 /** 按 UTF-8 字节数截断，避免超出企业微信/钉钉的正文长度限制 */
 private fun truncateUtf8(text: String, maxBytes: Int): String {
     val bytes = text.toByteArray(StandardCharsets.UTF_8)
@@ -78,6 +127,11 @@ private fun hmacBase64(key: ByteArray, data: ByteArray): String {
     val mac = Mac.getInstance("HmacSHA256")
     mac.init(SecretKeySpec(key, "HmacSHA256"))
     return Base64.encodeToString(mac.doFinal(data), Base64.NO_WRAP)
+}
+
+private fun jsonEscape(value: String): String {
+    val quoted = JSONObject.quote(value)
+    return quoted.substring(1, quoted.length - 1)
 }
 
 object WecomForwarder : MessageForwarder {
@@ -98,14 +152,17 @@ object WecomForwarder : MessageForwarder {
 
 object DingtalkForwarder : MessageForwarder {
     override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
-        require(config is com.example.smsrelay.data.DingtalkConfig)
+        require(config is DingtalkConfig)
         val url = if (config.secret.isBlank()) {
             config.webhookUrl
         } else {
             val timestamp = System.currentTimeMillis().toString()
             val stringToSign = "$timestamp\n${config.secret}"
             val sign = URLEncoder.encode(
-                hmacBase64(stringToSign.toByteArray(StandardCharsets.UTF_8), ByteArray(0)),
+                hmacBase64(
+                    config.secret.toByteArray(StandardCharsets.UTF_8),
+                    stringToSign.toByteArray(StandardCharsets.UTF_8)
+                ),
                 "UTF-8"
             )
             val sep = if (config.webhookUrl.contains("?")) "&" else "?"
@@ -131,7 +188,10 @@ object FeishuForwarder : MessageForwarder {
         } else {
             val timestamp = System.currentTimeMillis().toString()
             val stringToSign = "$timestamp\n${config.secret}"
-            val sign = hmacBase64(ByteArray(0), stringToSign.toByteArray(StandardCharsets.UTF_8))
+            val sign = hmacBase64(
+                config.secret.toByteArray(StandardCharsets.UTF_8),
+                stringToSign.toByteArray(StandardCharsets.UTF_8)
+            )
             mapOf(
                 "X-Lark-Request-Timestamp" to timestamp,
                 "X-Lark-Signature" to sign
@@ -156,13 +216,89 @@ object GenericWebhookForwarder : MessageForwarder {
             val idx = line.indexOf(':')
             if (idx > 0) line.substring(0, idx).trim() to line.substring(idx + 1).trim() else null
         }.toMap()
-        val json = JSONObject()
-            .put("content", payload.formatted())
-            .put("sender", payload.sender)
-            .put("body", payload.body)
-            .put("timestamp", payload.timestamp)
-            .put("device", payload.deviceLabel)
-            .toString()
+        val json = if (config.payloadTemplate.isNotBlank()) {
+            val vars = mapOf(
+                "{content}" to jsonEscape(payload.formatted()),
+                "{sender}" to jsonEscape(payload.sender),
+                "{body}" to jsonEscape(payload.body),
+                "{timestamp}" to payload.timestamp.toString(),
+                "{device}" to jsonEscape(payload.deviceLabel),
+                "{sim}" to jsonEscape(payload.simLabel)
+            )
+            PAYLOAD_VARS.replace(config.payloadTemplate) { vars[it.value] ?: it.value }
+        } else {
+            JSONObject()
+                .put("content", payload.formatted())
+                .put("sender", payload.sender)
+                .put("body", payload.body)
+                .put("timestamp", payload.timestamp)
+                .put("device", payload.deviceLabel)
+                .put("sim", payload.simLabel)
+                .toString()
+        }
         postJson(config.webhookUrl, json, headers)
+    }
+
+    private val PAYLOAD_VARS = Regex("\\{(content|sender|body|timestamp|device|sim)\\}")
+}
+
+object NtfyForwarder : MessageForwarder {
+    override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
+        require(config is NtfyConfig)
+        val base = config.serverUrl.trim().trimEnd('/')
+        val topic = config.topic.trim().trim('/')
+        require(topic.isNotEmpty()) { "ntfy topic 不能为空" }
+        val headers = mutableMapOf(
+            "Title" to "短信转发 · ${payload.deviceLabel}",
+            "Tags" to "message"
+        )
+        if (config.token.isNotBlank()) headers["Authorization"] = "Bearer ${config.token.trim()}"
+        postText("$base/$topic", truncateUtf8(payload.formatted(), 4000), headers)
+    }
+}
+
+object TelegramForwarder : MessageForwarder {
+    override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
+        require(config is TelegramConfig)
+        val url = "https://api.telegram.org/bot${config.botToken.trim()}/sendMessage"
+        val json = JSONObject()
+            .put("chat_id", config.chatId.trim())
+            .put("text", truncateUtf8(payload.formatted(), 4000))
+            .toString()
+        val response = postJson(url, json)
+        val o = JSONObject(response)
+        if (!o.optBoolean("ok", false)) {
+            throw ForwardException("Telegram 返回: ${o.optString("description", response)}")
+        }
+    }
+}
+
+object ServerchanForwarder : MessageForwarder {
+    override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
+        require(config is ServerchanConfig)
+        val url = "https://sctapi.ftqq.com/${config.sendKey.trim()}.send"
+        val title = "短信转发 · ${payload.deviceLabel} · ${payload.sender}"
+        val response = postForm(url, mapOf("title" to title, "desp" to payload.formatted()))
+        val o = JSONObject(response)
+        if (o.optInt("code", -1) != 0) {
+            throw ForwardException("Server 酱返回: ${o.optString("message", response)}")
+        }
+    }
+}
+
+object PushplusForwarder : MessageForwarder {
+    override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
+        require(config is PushplusConfig)
+        val json = JSONObject()
+            .put("token", config.token.trim())
+            .put("title", "短信转发 · ${payload.deviceLabel}")
+            .put("content", payload.formatted())
+            .apply { if (config.topic.isNotBlank()) put("topic", config.topic.trim()) }
+            .toString()
+        val response = postJson("https://www.pushplus.plus/send", json)
+        val o = JSONObject(response)
+        if (o.optInt("code", -1) != 200) {
+            throw ForwardException("PushPlus 返回: ${o.optString("msg", response)}")
+        }
     }
 }

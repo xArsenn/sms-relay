@@ -2,6 +2,8 @@ package com.example.smsrelay
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -52,6 +54,14 @@ class MainActivity : ComponentActivity() {
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun exportConfigText(json: String) {
+        runCatching {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText("SmsRelay 配置备份", json))
+            toast("配置已复制到剪贴板（密钥已脱敏）")
+        }.onFailure { toast("复制失败：${it.message}") }
     }
 
     private fun requestBatteryOptimization() {
@@ -138,12 +148,22 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             )
-                            2 -> LogsScreen(logs = vm.logs.value, onClear = vm::clearLogs)
+                            2 -> LogsScreen(
+                                logs = vm.logs.value,
+                                onClear = vm::clearLogs,
+                                onResend = { log ->
+                                    vm.resend(log) { error ->
+                                        toast(if (error == null) "已重发" else "重发失败：$error")
+                                    }
+                                }
+                            )
                             3 -> SettingsScreen(
                                 preferences = vm.preferences,
                                 smsPermissionGranted = smsGranted,
                                 onRequestSmsPermission = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
-                                onRequestBatteryOptimization = ::requestBatteryOptimization
+                                onRequestBatteryOptimization = ::requestBatteryOptimization,
+                                onExportConfig = { exportConfigText(vm.exportConfig()) },
+                                onImportConfig = { json -> vm.importConfig(json) { msg -> toast(msg ?: "导入完成") } }
                             )
                         }
                     }

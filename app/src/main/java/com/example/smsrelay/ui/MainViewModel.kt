@@ -4,11 +4,13 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.smsrelay.data.ConfigBackup
 import com.example.smsrelay.data.LogEntity
 import com.example.smsrelay.data.Preferences
 import com.example.smsrelay.data.RuleEntity
 import com.example.smsrelay.data.SmsRelayDatabase
 import com.example.smsrelay.data.TargetEntity
+import com.example.smsrelay.data.TargetStore
 import com.example.smsrelay.forwarder.ForwardDispatcher
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -16,17 +18,19 @@ import kotlinx.coroutines.launch
 
 class MainViewModel(private val db: SmsRelayDatabase, private val context: Context) : ViewModel() {
     val preferences = Preferences(context)
+    private val store = TargetStore(context)
+
     val rules = db.ruleDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val targets = db.targetDao().observeAll()
+    val targets = store.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val logs = db.logDao().observeRecent(200)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun saveRule(rule: RuleEntity) = viewModelScope.launch { db.ruleDao().upsert(rule) }
     fun deleteRule(rule: RuleEntity) = viewModelScope.launch { db.ruleDao().delete(rule) }
-    fun saveTarget(target: TargetEntity) = viewModelScope.launch { db.targetDao().upsert(target) }
-    fun deleteTarget(target: TargetEntity) = viewModelScope.launch { db.targetDao().delete(target) }
+    fun saveTarget(target: TargetEntity) = viewModelScope.launch { store.upsert(target) }
+    fun deleteTarget(target: TargetEntity) = viewModelScope.launch { store.delete(target) }
     fun clearLogs() = viewModelScope.launch { db.logDao().clear() }
 
     fun sendTest(target: TargetEntity, onResult: (String?) -> Unit) = viewModelScope.launch {
@@ -35,11 +39,26 @@ class MainViewModel(private val db: SmsRelayDatabase, private val context: Conte
         onResult(error)
     }
 
+    fun resend(log: LogEntity, onResult: (String?) -> Unit) = viewModelScope.launch {
+        val error = runCatching { ForwardDispatcher(context).resend(log) }
+            .exceptionOrNull()?.message
+        onResult(error)
+    }
+
+    fun exportConfig(): String = ConfigBackup.exportJson(rules.value, targets.value, preferences)
+
+    fun importConfig(json: String, onResult: (String?) -> Unit) = viewModelScope.launch {
+        val message = runCatching { ConfigBackup.importJson(json, db, store, preferences) }
+            .getOrElse { "导入失败：${it.message}" }
+        onResult(message)
+    }
+
     fun simulateIncomingSms() = viewModelScope.launch {
         ForwardDispatcher(context).dispatch(
             sender = "10086",
             body = "【测试】这是一条模拟短信，用于验证当前规则与转发通道。",
-            timestamp = System.currentTimeMillis()
+            timestamp = System.currentTimeMillis(),
+            simLabel = "卡 1"
         )
     }
 

@@ -1,5 +1,6 @@
 package com.example.smsrelay.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import org.json.JSONArray
@@ -11,16 +12,30 @@ object TargetType {
     const val DINGTALK = "DINGTALK"
     const val FEISHU = "FEISHU"
     const val GENERIC = "GENERIC"
+    const val NTFY = "NTFY"
+    const val TELEGRAM = "TELEGRAM"
+    const val SERVERCHAN = "SERVERCHAN"
+    const val PUSHPLUS = "PUSHPLUS"
 
     val labels = mapOf(
         EMAIL to "邮箱 SMTP",
         WECOM to "企业微信群机器人",
         DINGTALK to "钉钉群机器人",
         FEISHU to "飞书群机器人",
-        GENERIC to "自定义 Webhook"
+        GENERIC to "自定义 Webhook",
+        NTFY to "ntfy",
+        TELEGRAM to "Telegram Bot",
+        SERVERCHAN to "Server 酱",
+        PUSHPLUS to "PushPlus"
     )
 
-    val all = listOf(EMAIL, WECOM, DINGTALK, FEISHU, GENERIC)
+    val all = listOf(EMAIL, WECOM, DINGTALK, FEISHU, GENERIC, NTFY, TELEGRAM, SERVERCHAN, PUSHPLUS)
+}
+
+object RuleMode {
+    const val REGEX = "REGEX"
+    const val CONTAINS = "CONTAINS"
+    val labels = mapOf(REGEX to "正则匹配", CONTAINS to "包含匹配")
 }
 
 @Entity(tableName = "targets")
@@ -29,17 +44,25 @@ data class TargetEntity(
     val name: String,
     val type: String,
     val configJson: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    /** 通道独立的消息模板，留空则使用全局模板 */
+    @ColumnInfo(name = "template") val template: String = "",
+    /** 自定义 Webhook 的请求体模板，留空则使用默认 JSON */
+    @ColumnInfo(name = "payload_template") val payloadTemplate: String = ""
 )
 
 @Entity(tableName = "rules")
 data class RuleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    val senderPattern: String = "",
-    val bodyPattern: String = "",
-    val targetIdsJson: String = "[]",
-    val enabled: Boolean = true
+    @ColumnInfo(name = "sender_pattern") val senderPattern: String = "",
+    @ColumnInfo(name = "body_pattern") val bodyPattern: String = "",
+    @ColumnInfo(name = "target_ids_json") val targetIdsJson: String = "[]",
+    val enabled: Boolean = true,
+    @ColumnInfo(name = "match_mode") val matchMode: String = RuleMode.REGEX,
+    /** 数字越小越先执行 */
+    val priority: Int = 100,
+    @ColumnInfo(name = "stop_on_match") val stopOnMatch: Boolean = false
 ) {
     fun targetIds(): List<Long> = runCatching {
         val array = JSONArray(targetIdsJson)
@@ -47,11 +70,18 @@ data class RuleEntity(
     }.getOrDefault(emptyList())
 
     fun matches(sender: String, body: String): Boolean {
-        val senderOk = senderPattern.isBlank() ||
-            runCatching { Regex(senderPattern).containsMatchIn(sender) }.getOrDefault(false)
-        val bodyOk = bodyPattern.isBlank() ||
-            runCatching { Regex(bodyPattern).containsMatchIn(body) }.getOrDefault(false)
+        val senderOk = matchField(senderPattern, sender)
+        val bodyOk = matchField(bodyPattern, body)
         return senderOk && bodyOk
+    }
+
+    private fun matchField(pattern: String, value: String): Boolean {
+        if (pattern.isBlank()) return true
+        return if (matchMode == RuleMode.CONTAINS) {
+            value.contains(pattern, ignoreCase = true)
+        } else {
+            runCatching { Regex(pattern).containsMatchIn(value) }.getOrDefault(false)
+        }
     }
 }
 
@@ -60,11 +90,17 @@ data class LogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val timestamp: Long = System.currentTimeMillis(),
     val sender: String,
-    val bodyPreview: String,
-    val targetName: String,
-    val targetType: String,
+    @ColumnInfo(name = "body_preview") val bodyPreview: String,
+    @ColumnInfo(name = "target_name") val targetName: String,
+    @ColumnInfo(name = "target_type") val targetType: String,
     val success: Boolean,
-    val error: String = ""
+    val error: String = "",
+    /** 用于失败重发 */
+    @ColumnInfo(name = "target_id") val targetId: Long = 0,
+    /** 实际转发的正文（已按隐私设置处理） */
+    val body: String = "",
+    @ColumnInfo(name = "sms_timestamp") val smsTimestamp: Long = 0,
+    @ColumnInfo(name = "sim_label") val simLabel: String = ""
 )
 
 sealed interface TargetConfig {
@@ -94,7 +130,22 @@ sealed interface TargetConfig {
                 )
                 TargetType.GENERIC -> GenericConfig(
                     o.optString("webhookUrl"),
-                    o.optString("headers")
+                    o.optString("headers"),
+                    o.optString("payloadTemplate")
+                )
+                TargetType.NTFY -> NtfyConfig(
+                    o.optString("serverUrl", "https://ntfy.sh"),
+                    o.optString("topic"),
+                    o.optString("token")
+                )
+                TargetType.TELEGRAM -> TelegramConfig(
+                    o.optString("botToken"),
+                    o.optString("chatId")
+                )
+                TargetType.SERVERCHAN -> ServerchanConfig(o.optString("sendKey"))
+                TargetType.PUSHPLUS -> PushplusConfig(
+                    o.optString("token"),
+                    o.optString("topic")
                 )
                 else -> null
             }
@@ -143,9 +194,44 @@ data class FeishuConfig(val webhookUrl: String, val secret: String = "") : Targe
     }.toString()
 }
 
-data class GenericConfig(val webhookUrl: String, val headers: String = "") : TargetConfig {
+data class GenericConfig(
+    val webhookUrl: String,
+    val headers: String = "",
+    val payloadTemplate: String = ""
+) : TargetConfig {
     override fun toJson(): String = JSONObject().apply {
         put("webhookUrl", webhookUrl)
         put("headers", headers)
+        put("payloadTemplate", payloadTemplate)
+    }.toString()
+}
+
+data class NtfyConfig(
+    val serverUrl: String = "https://ntfy.sh",
+    val topic: String,
+    val token: String = ""
+) : TargetConfig {
+    override fun toJson(): String = JSONObject().apply {
+        put("serverUrl", serverUrl)
+        put("topic", topic)
+        put("token", token)
+    }.toString()
+}
+
+data class TelegramConfig(val botToken: String, val chatId: String) : TargetConfig {
+    override fun toJson(): String = JSONObject().apply {
+        put("botToken", botToken)
+        put("chatId", chatId)
+    }.toString()
+}
+
+data class ServerchanConfig(val sendKey: String) : TargetConfig {
+    override fun toJson(): String = JSONObject().put("sendKey", sendKey).toString()
+}
+
+data class PushplusConfig(val token: String, val topic: String = "") : TargetConfig {
+    override fun toJson(): String = JSONObject().apply {
+        put("token", token)
+        put("topic", topic)
     }.toString()
 }

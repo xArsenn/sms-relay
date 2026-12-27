@@ -33,7 +33,11 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LogsScreen(logs: List<LogEntity>, onClear: () -> Unit) {
+fun LogsScreen(
+    logs: List<LogEntity>,
+    onClear: () -> Unit,
+    onResend: (LogEntity) -> Unit
+) {
     var confirmClear by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -68,7 +72,7 @@ fun LogsScreen(logs: List<LogEntity>, onClear: () -> Unit) {
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "${log.sender} → ${log.targetName}",
+                            "${log.sender}${if (log.simLabel.isNotBlank()) " · ${log.simLabel}" else ""} → ${log.targetName}",
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
@@ -83,6 +87,7 @@ fun LogsScreen(logs: List<LogEntity>, onClear: () -> Unit) {
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
+                        TextButton(onClick = { onResend(log) }) { Text("重发") }
                     }
                 }
             }

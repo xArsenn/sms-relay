@@ -1,5 +1,8 @@
 package com.example.smsrelay.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -7,12 +10,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,16 +34,29 @@ fun SettingsScreen(
     preferences: Preferences,
     smsPermissionGranted: Boolean,
     onRequestSmsPermission: () -> Unit,
-    onRequestBatteryOptimization: () -> Unit
+    onRequestBatteryOptimization: () -> Unit,
+    onExportConfig: () -> Unit,
+    onImportConfig: (String) -> Unit
 ) {
     var master by remember { mutableStateOf(preferences.masterEnabled) }
     var includeBody by remember { mutableStateOf(preferences.includeBody) }
     var wifiOnly by remember { mutableStateOf(preferences.wifiOnly) }
     var deviceLabel by remember { mutableStateOf(preferences.deviceLabel) }
+    var notifyOnFailure by remember { mutableStateOf(preferences.notifyOnFailure) }
+    var quietEnabled by remember { mutableStateOf(preferences.quietEnabled) }
+    var quietStart by remember { mutableStateOf(preferences.quietStart) }
+    var quietEnd by remember { mutableStateOf(preferences.quietEnd) }
+    var hourlyLimit by remember { mutableStateOf(preferences.hourlyLimit.toString()) }
+    var dedupSeconds by remember { mutableStateOf(preferences.dedupSeconds.toString()) }
+    var messageTemplate by remember { mutableStateOf(preferences.messageTemplate) }
+    var whitelistEnabled by remember { mutableStateOf(preferences.whitelistEnabled) }
+    var whitelistText by remember { mutableStateOf(preferences.whitelistText) }
+    var importText by remember { mutableStateOf("") }
+    var showImport by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
@@ -56,6 +75,11 @@ fun SettingsScreen(
                     preferences.wifiOnly = checked
                 }
                 Spacer(Modifier.height(12.dp))
+                SwitchRow("转发失败通知", "通道出错时弹出通知，可到日志页重发", notifyOnFailure) { checked ->
+                    notifyOnFailure = checked
+                    preferences.notifyOnFailure = checked
+                }
+                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = deviceLabel,
                     onValueChange = {
@@ -66,6 +90,110 @@ fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("免打扰与限流", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                SwitchRow("免打扰时段", "时段内暂缓转发，结束后自动补发", quietEnabled) { checked ->
+                    quietEnabled = checked
+                    preferences.quietEnabled = checked
+                }
+                if (quietEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = quietStart,
+                            onValueChange = { quietStart = it; preferences.quietStart = it },
+                            label = { Text("开始 HH:mm") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = quietEnd,
+                            onValueChange = { quietEnd = it; preferences.quietEnd = it },
+                            label = { Text("结束 HH:mm") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = hourlyLimit,
+                    onValueChange = {
+                        hourlyLimit = it
+                        it.toIntOrNull()?.let { n -> preferences.hourlyLimit = n.coerceAtLeast(0) }
+                    },
+                    label = { Text("每小时转发上限（0 = 不限）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = dedupSeconds,
+                    onValueChange = {
+                        dedupSeconds = it
+                        it.toIntOrNull()?.let { n -> preferences.dedupSeconds = n.coerceAtLeast(1) }
+                    },
+                    label = { Text("去重时间窗口（秒，防重复投递）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("内容与过滤", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = messageTemplate,
+                    onValueChange = { messageTemplate = it; preferences.messageTemplate = it },
+                    label = { Text("全局消息模板") },
+                    supportingText = { Text("可用变量：{sender} {body} {time} {device} {sim}") },
+                    singleLine = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                SwitchRow("发件人白名单", "只转发包含下列关键字的发件人", whitelistEnabled) { checked ->
+                    whitelistEnabled = checked
+                    preferences.whitelistEnabled = checked
+                }
+                if (whitelistEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = whitelistText,
+                        onValueChange = { whitelistText = it; preferences.whitelistText = it },
+                        label = { Text("白名单关键字（每行或逗号分隔）") },
+                        supportingText = { Text("如 10086、银行、快递，留空表示不限") },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("配置备份", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "导出的 JSON 会自动脱敏所有密码与密钥；导入同名通道时会保留本机原有密钥。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onExportConfig, modifier = Modifier.weight(1f)) {
+                        Text("导出配置")
+                    }
+                    OutlinedButton(onClick = { showImport = true }, modifier = Modifier.weight(1f)) {
+                        Text("导入配置")
+                    }
+                }
             }
         }
 
@@ -93,9 +221,33 @@ fun SettingsScreen(
         }
 
         Text(
-            "隐私说明：短信内容仅在本地处理并发送到你自己配置的邮箱 / 群机器人，不经过任何第三方中转服务器。SMTP 密码与机器人密钥保存在本机 SharedPreferences 中。",
+            "隐私说明：短信内容仅在本地处理并发送到你自己配置的邮箱 / 群机器人，不经过任何第三方中转服务器。SMTP 密码与机器人密钥使用 Android Keystore (AES-256-GCM) 加密后保存在本机。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (showImport) {
+        AlertDialog(
+            onDismissRequest = { showImport = false },
+            title = { Text("导入配置") },
+            text = {
+                OutlinedTextField(
+                    value = importText,
+                    onValueChange = { importText = it },
+                    label = { Text("粘贴导出的 JSON 配置") },
+                    singleLine = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onImportConfig(importText)
+                    importText = ""
+                    showImport = false
+                }) { Text("导入") }
+            },
+            dismissButton = { TextButton(onClick = { showImport = false }) { Text("取消") } }
         )
     }
 }

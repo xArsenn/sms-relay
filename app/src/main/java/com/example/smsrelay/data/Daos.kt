@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface RuleDao {
-    @Query("SELECT * FROM rules ORDER BY id ASC")
+    @Query("SELECT * FROM rules ORDER BY priority ASC, id ASC")
     fun observeAll(): Flow<List<RuleEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -27,6 +27,9 @@ interface RuleDao {
 interface TargetDao {
     @Query("SELECT * FROM targets ORDER BY id ASC")
     fun observeAll(): Flow<List<TargetEntity>>
+
+    @Query("SELECT * FROM targets WHERE id = :id")
+    suspend fun getById(id: Long): TargetEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(target: TargetEntity): Long

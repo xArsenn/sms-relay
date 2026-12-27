@@ -28,6 +28,7 @@ class SmsReceiver : BroadcastReceiver() {
         val body = messages.joinToString("") { it.displayMessageBody.orEmpty() }
         if (body.isBlank()) return
         val timestamp = messages.first().timestampMillis.let { if (it > 0) it else System.currentTimeMillis() }
+        val subId = intent.getIntExtra("subscription", -1)
 
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
@@ -39,6 +40,7 @@ class SmsReceiver : BroadcastReceiver() {
                     .putString(ForwardWorker.KEY_SENDER, sender)
                     .putString(ForwardWorker.KEY_BODY, body.take(4000))
                     .putLong(ForwardWorker.KEY_TIMESTAMP, timestamp)
+                    .putString(ForwardWorker.KEY_SIM, prefs.simLabelFor(subId))
                     .build()
 
                 val networkType = if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
