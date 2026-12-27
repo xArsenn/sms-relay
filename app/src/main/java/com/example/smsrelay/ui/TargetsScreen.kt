@@ -41,7 +41,6 @@ import com.example.smsrelay.data.TargetEntity
 import com.example.smsrelay.data.TargetType
 import com.example.smsrelay.data.WecomConfig
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TargetsScreen(
     targets: List<TargetEntity>,
@@ -145,6 +144,7 @@ private fun TargetEditorDialog(
     var enabled by remember { mutableStateOf(initial?.enabled ?: true) }
     var fields by remember { mutableStateOf(fieldsFrom(initial)) }
 
+    @Composable
     fun field(key: String, label: String, password: Boolean = false) {
         OutlinedTextField(
             value = fields[key].orEmpty(),

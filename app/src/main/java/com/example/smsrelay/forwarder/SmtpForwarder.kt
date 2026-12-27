@@ -38,14 +38,16 @@ object SmtpForwarder : MessageForwarder {
         var reader: BufferedReader? = null
         var writer: BufferedWriter? = null
         try {
-            socket = if (config.security == "SSL") {
-                SSLSocketFactory.getDefault().createSocket(config.smtpHost, config.smtpPort)
+            val connected: Socket = if (config.security == "SSL") {
+                (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(config.smtpHost, config.smtpPort)
             } else {
                 Socket(config.smtpHost, config.smtpPort)
             }
-            socket.soTimeout = 20_000
-            reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-            writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8))
+            socket = connected
+            connected.soTimeout = 20_000
+            reader = BufferedReader(InputStreamReader(connected.getInputStream(), StandardCharsets.UTF_8))
+            writer = BufferedWriter(OutputStreamWriter(connected.getOutputStream(), StandardCharsets.UTF_8))
 
             fun readResponse(): String {
                 val lines = mutableListOf<String>()
@@ -75,7 +77,7 @@ object SmtpForwarder : MessageForwarder {
 
             if (config.security == "STARTTLS") {
                 requireCode(command("STARTTLS"), "220")
-                val ssl = SSLSocketFactory.getDefault().createSocket(
+                val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(
                     socket, config.smtpHost, config.smtpPort, true
                 ) as SSLSocket
                 ssl.startHandshake()
@@ -114,8 +116,8 @@ object SmtpForwarder : MessageForwarder {
                 append(encodedBody)
                 append("\r\n.\r\n")
             }
-            writer!!.write(mime)
-            writer!!.flush()
+            writer.write(mime)
+            writer.flush()
             requireCode(readResponse(), "250")
             runCatching { command("QUIT") }
         } finally {

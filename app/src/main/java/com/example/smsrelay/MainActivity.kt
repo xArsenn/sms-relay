@@ -6,17 +6,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -73,7 +75,7 @@ class MainActivity : ComponentActivity() {
                 val tabs = listOf(
                     TabItem("规则", Icons.Rounded.Home),
                     TabItem("通道", Icons.Rounded.Email),
-                    TabItem("日志", Icons.Rounded.List),
+                    TabItem("日志", Icons.Rounded.Notifications),
                     TabItem("设置", Icons.Rounded.Settings)
                 )
                 var tab by remember { mutableIntStateOf(0) }
@@ -95,7 +97,7 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) {
                     if (Build.VERSION.SDK_INT >= 33 &&
-                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED
                     ) {
                         requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)

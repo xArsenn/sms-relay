@@ -14,7 +14,8 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 
 ## 快速开始
 
-1. 用 **Android Studio Ladybug 或更新版本**打开本目录（需 JDK 17 + Android SDK 35），首次同步会自动下载 Gradle 8.7
+1. 用 **Android Studio Ladybug 或更新版本**打开本目录（需 **JDK 17** + Android SDK 35），首次同步会自动下载 Gradle 8.7
+   - 注意：Android Studio 2026 自带 JBR 25，而本项目使用 Kotlin 1.9.24，不兼容 Java 25。请在 **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK** 中选择或下载 **JDK 17**，再同步工程
 2. 手机开启「开发者选项 → USB 调试」，连接后点击 Run 安装到手机
 3. 打开 App，授予「接收短信」权限；在「设置」页申请忽略电池优化，并在系统设置中允许后台运行/自启动
 4. 到「通道」页添加至少一个目标，点「发送测试」验证

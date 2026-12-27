@@ -70,7 +70,7 @@ fun RulesScreen(
                 "规则按正则匹配发件人与正文；留空表示不限。命中后转发到所选通道。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
             )
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
