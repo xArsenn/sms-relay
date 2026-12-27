@@ -70,6 +70,10 @@ app/src/main/java/com/example/smsrelay/
 - **验证码短信**：转发验证码到群里存在账号安全风险，建议用「正文正则」只转发你真正需要的短信，或开启「隐藏短信正文」。
 - **明文存储**：SMTP 密码和机器人密钥以明文保存在本机 SharedPreferences（已排除在备份外）。如需更强保护，后续可接入 Android Keystore / EncryptedSharedPreferences。
 
+## 云端自动编译
+
+仓库已配置 `.github/workflows/build-apk.yml`：每次推送到 `main` 或手动触发 Actions 时，会在 Ubuntu 云端用 JDK 17 编译 Debug APK，并在该次运行页面底部 **Artifacts → sms-relay-debug** 提供下载（保留 30 天）。不装 Android Studio 也能拿到安装包。
+
 ## 后续可扩展
 
 - 短信模板自定义与变量替换（发件人、时间、设备名）
