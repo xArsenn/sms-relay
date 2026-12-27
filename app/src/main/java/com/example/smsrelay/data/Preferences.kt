@@ -72,6 +72,11 @@ class Preferences(context: Context) {
         get() = prefs.getBoolean("mask_code", true)
         set(value) = prefs.edit().putBoolean("mask_code", value).apply()
 
+    /** 每行一条「正则=>替换文本」，用于打码身份证号、银行卡号等敏感信息 */
+    var customMaskRules: String
+        get() = prefs.getString("custom_mask_rules", "") ?: ""
+        set(value) = prefs.edit().putString("custom_mask_rules", value).apply()
+
     /** 日志保留天数，0 表示不自动清理 */
     var logRetentionDays: Int
         get() = prefs.getInt("log_retention_days", 30)
@@ -167,6 +172,7 @@ class Preferences(context: Context) {
         put("whitelistEnabled", whitelistEnabled)
         put("whitelistText", whitelistText)
         put("maskVerificationCode", maskVerificationCode)
+        put("customMaskRules", customMaskRules)
         put("logRetentionDays", logRetentionDays)
         put("storeBodyInLogs", storeBodyInLogs)
     }
@@ -186,6 +192,7 @@ class Preferences(context: Context) {
         if (o.has("whitelistEnabled")) whitelistEnabled = o.optBoolean("whitelistEnabled", false)
         if (o.has("whitelistText")) whitelistText = o.optString("whitelistText", "")
         if (o.has("maskVerificationCode")) maskVerificationCode = o.optBoolean("maskVerificationCode", true)
+        if (o.has("customMaskRules")) customMaskRules = o.optString("customMaskRules", "")
         if (o.has("logRetentionDays")) logRetentionDays = o.optInt("logRetentionDays", 30)
         if (o.has("storeBodyInLogs")) storeBodyInLogs = o.optBoolean("storeBodyInLogs", true)
     }

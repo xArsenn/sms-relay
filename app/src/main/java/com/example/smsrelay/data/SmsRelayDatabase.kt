@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [RuleEntity::class, TargetEntity::class, PendingEntity::class, LogEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class SmsRelayDatabase : RoomDatabase() {
@@ -47,6 +47,15 @@ abstract class SmsRelayDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE rules ADD COLUMN sim_pattern TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE pending ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE pending ADD COLUMN next_retry_at INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE pending ADD COLUMN retry_target_ids_json TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         @Volatile
         private var INSTANCE: SmsRelayDatabase? = null
 
@@ -55,7 +64,7 @@ abstract class SmsRelayDatabase : RoomDatabase() {
                 context.applicationContext,
                 SmsRelayDatabase::class.java,
                 "sms_relay.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         db.execSQL(

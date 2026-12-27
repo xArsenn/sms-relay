@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.smsrelay.data.Preferences
+import com.example.smsrelay.data.StatusAction
+import com.example.smsrelay.data.StatusCheck
 
 @Composable
 fun SettingsScreen(
@@ -36,7 +38,9 @@ fun SettingsScreen(
     onRequestSmsPermission: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onExportConfig: () -> Unit,
-    onImportConfig: (String) -> Unit
+    onImportConfig: (String) -> Unit,
+    onStatusAction: (StatusAction) -> Unit,
+    onCheckStatus: ((List<StatusCheck>) -> Unit) -> Unit
 ) {
     var master by remember { mutableStateOf(preferences.masterEnabled) }
     var includeBody by remember { mutableStateOf(preferences.includeBody) }
@@ -52,7 +56,9 @@ fun SettingsScreen(
     var whitelistEnabled by remember { mutableStateOf(preferences.whitelistEnabled) }
     var whitelistText by remember { mutableStateOf(preferences.whitelistText) }
     var maskCode by remember { mutableStateOf(preferences.maskVerificationCode) }
+    var customMaskRules by remember { mutableStateOf(preferences.customMaskRules) }
     var logRetentionDays by remember { mutableStateOf(preferences.logRetentionDays.toString()) }
+    var statusChecks by remember { mutableStateOf(emptyList<StatusCheck>()) }
     var storeBodyInLogs by remember { mutableStateOf(preferences.storeBodyInLogs) }
     var importText by remember { mutableStateOf("") }
     var showImport by remember { mutableStateOf(false) }
@@ -181,6 +187,15 @@ fun SettingsScreen(
                     maskCode = checked
                     preferences.maskVerificationCode = checked
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = customMaskRules,
+                    onValueChange = { customMaskRules = it; preferences.customMaskRules = it },
+                    label = { Text("自定义脱敏规则（每行 正则=>替换文本）") },
+                    supportingText = { Text("例：\\d{17}[\\dX]=>身份证已打码") },
+                    singleLine = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(Modifier.height(10.dp))
                 SwitchRow("日志不保存正文", "关闭后日志只保留发件人与摘要，重发功能不可用", storeBodyInLogs.not()) { hide ->
                     storeBodyInLogs = !hide
@@ -216,6 +231,33 @@ fun SettingsScreen(
                     }
                     OutlinedButton(onClick = { showImport = true }, modifier = Modifier.weight(1f)) {
                         Text("导入配置")
+                    }
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("运行状态自检", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { onCheckStatus { statusChecks = it } }, modifier = Modifier.fillMaxWidth()) {
+                    Text("立即检查转发链路")
+                }
+                statusChecks.forEach { item ->
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "${if (item.ok) "✓" else "!"} ${item.title}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (item.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            )
+                            Text(item.detail, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (item.action != null) {
+                            TextButton(onClick = { onStatusAction(item.action) }) { Text("去设置") }
+                        }
                     }
                 }
             }

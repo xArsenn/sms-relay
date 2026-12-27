@@ -22,4 +22,25 @@ object VerificationCodeMasker {
     }
 
     fun containsCode(text: String): Boolean = mask(text) != text
+
+    /** 应用用户自定义脱敏规则，每行格式「正则=>替换文本」，非法正则自动跳过 */
+    fun maskCustom(text: String, rules: String): String {
+        if (rules.isBlank()) return text
+        var result = text
+        rules.lines().forEach { line ->
+            val idx = line.indexOf("=>")
+            if (idx <= 0) return@forEach
+            val pattern = line.substring(0, idx).trim()
+            val replacement = line.substring(idx + 2).trim()
+            if (pattern.isEmpty()) return@forEach
+            result = runCatching { Regex(pattern).replace(result, replacement) }.getOrDefault(result)
+        }
+        return result
+    }
+
+    /** 内置验证码打码 + 自定义脱敏 */
+    fun apply(text: String, maskCode: Boolean, customRules: String): String {
+        val afterCode = if (maskCode) mask(text) else text
+        return maskCustom(afterCode, customRules)
+    }
 }

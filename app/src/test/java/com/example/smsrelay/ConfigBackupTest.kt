@@ -45,6 +45,16 @@ class ConfigBackupTest {
     }
 
     @Test
+    fun redactBarkDeviceKey() {
+        val original = """{"serverUrl":"https://api.day.app","deviceKey":"ABCDEFG123456","title":""}"""
+        val redacted = ConfigBackup.redact(original)
+        assertFalse(redacted.contains("ABCDEFG123456"))
+        val restored = JSONObject(redacted)
+        ConfigBackup.restoreSecrets(restored, JSONObject(original))
+        assertEquals("ABCDEFG123456", restored.getString("deviceKey"))
+    }
+
+    @Test
     fun redactDoesNotFabricateSecretForNewTarget() {
         val redacted = JSONObject(ConfigBackup.redact("""{"webhookUrl":"https://example.com/hook?key=__REDACTED__"}"""))
         ConfigBackup.restoreSecrets(redacted, null)

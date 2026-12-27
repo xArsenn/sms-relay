@@ -10,6 +10,8 @@ import com.example.smsrelay.data.LogEntity
 import com.example.smsrelay.data.Preferences
 import com.example.smsrelay.data.RuleEntity
 import com.example.smsrelay.data.SmsRelayDatabase
+import com.example.smsrelay.data.StatusCheck
+import com.example.smsrelay.data.StatusDiagnostics
 import com.example.smsrelay.data.TargetEntity
 import com.example.smsrelay.data.TargetStore
 import com.example.smsrelay.forwarder.ForwardDispatcher
@@ -39,6 +41,30 @@ class MainViewModel(private val db: SmsRelayDatabase, private val context: Conte
     fun clearLogs() = viewModelScope.launch { db.logDao().clear() }
 
     fun retryPending() = viewModelScope.launch { PendingQueueDrainer(context).drain() }
+
+    fun previewRules(sender: String, body: String, simLabel: String, onResult: (String) -> Unit) =
+        viewModelScope.launch {
+            val result = runCatching {
+                ForwardDispatcher(context).previewRules(sender, body, simLabel)
+            }.getOrElse { "试跑失败：${it.message}" }
+            onResult(result)
+        }
+
+    fun runDiagnostics(onResult: (List<StatusCheck>) -> Unit) = viewModelScope.launch {
+        val pendingCount = runCatching { db.pendingDao().count() }.getOrDefault(0)
+        val enabledTargets = targets.value.filter { it.enabled }.map { it.id }.toSet()
+        val boundRules = rules.value.count { rule ->
+            rule.enabled && rule.targetIds().any { it in enabledTargets }
+        }
+        onResult(
+            StatusDiagnostics.collect(
+                context,
+                pendingCount = pendingCount,
+                targetCount = enabledTargets.size,
+                boundRuleCount = boundRules
+            )
+        )
+    }
 
     fun sendTest(target: TargetEntity, onResult: (String?) -> Unit) = viewModelScope.launch {
         val error = runCatching { ForwardDispatcher(context).sendTest(target) }

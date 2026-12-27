@@ -1,6 +1,7 @@
 package com.example.smsrelay.forwarder
 
 import android.util.Base64
+import com.example.smsrelay.data.BarkConfig
 import com.example.smsrelay.data.DingtalkConfig
 import com.example.smsrelay.data.FeishuConfig
 import com.example.smsrelay.data.GenericConfig
@@ -58,7 +59,7 @@ data class ForwardPayload(
     }
 }
 
-class ForwardException(message: String) : IOException(message)
+class ForwardException(message: String, val retryable: Boolean = false) : IOException(message)
 
 interface MessageForwarder {
     suspend fun send(config: TargetConfig, payload: ForwardPayload)
@@ -80,7 +81,7 @@ private suspend fun postJson(url: String, json: String, extraHeaders: Map<String
         Http.client.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw ForwardException("HTTP ${response.code}: ${text.take(200)}")
+                throw ForwardException("HTTP ${response.code}: ${text.take(200)}", isRetryableStatus(response.code))
             }
             text
         }
@@ -94,7 +95,7 @@ private suspend fun postText(url: String, text: String, extraHeaders: Map<String
         Http.client.newCall(builder.build()).execute().use { response ->
             val result = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw ForwardException("HTTP ${response.code}: ${result.take(200)}")
+                throw ForwardException("HTTP ${response.code}: ${result.take(200)}", isRetryableStatus(response.code))
             }
             result
         }
@@ -108,11 +109,13 @@ private suspend fun postForm(url: String, params: Map<String, String>): String =
         Http.client.newCall(Request.Builder().url(url).post(form).build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw ForwardException("HTTP ${response.code}: ${text.take(200)}")
+                throw ForwardException("HTTP ${response.code}: ${text.take(200)}", isRetryableStatus(response.code))
             }
             text
         }
     }
+
+private fun isRetryableStatus(code: Int): Boolean = code >= 500 || code == 429 || code == 408
 
 /** 按 UTF-8 字节数截断，避免超出企业微信/钉钉的正文长度限制 */
 private fun truncateUtf8(text: String, maxBytes: Int): String {
@@ -305,6 +308,25 @@ object PushplusForwarder : MessageForwarder {
         val o = parseResponseObject(response, "PushPlus")
         if (o.optInt("code", -1) != 200) {
             throw ForwardException("PushPlus 返回: ${o.optString("msg", response)}")
+        }
+    }
+}
+
+object BarkForwarder : MessageForwarder {
+    override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
+        require(config is BarkConfig)
+        val base = config.serverUrl.trim().trimEnd('/')
+        val key = config.deviceKey.trim().trim('/')
+        require(key.isNotEmpty()) { "Bark Device Key 不能为空" }
+        val json = JSONObject()
+            .put("title", config.title.ifBlank { "短信转发 · ${payload.deviceLabel}" })
+            .put("body", truncateUtf8(payload.formatted(), 4000))
+            .put("group", "SmsRelay")
+            .toString()
+        val response = postJson("$base/$key", json)
+        val o = parseResponseObject(response, "Bark")
+        if (o.optInt("code", -1) != 200) {
+            throw ForwardException("Bark 返回: ${o.optString("message", response)}")
         }
     }
 }

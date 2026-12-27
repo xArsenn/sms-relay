@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /** 配置导入导出：导出时脱敏所有密钥（含 Webhook URL 参数与认证请求头），导入时保留同名通道的原密钥。 */
 object ConfigBackup {
-    private val SECRET_KEYS = listOf("password", "secret", "token", "botToken", "sendKey")
+    private val SECRET_KEYS = listOf("password", "secret", "token", "botToken", "sendKey", "deviceKey")
     private val URL_SECRET_PARAMS = setOf("key", "access_token", "token", "secret", "code", "sign", "signature")
     private val HEADER_SECRET_KEYS = setOf("authorization", "token", "secret", "api-key", "x-api-key", "cookie")
     private const val REDACTED = "__REDACTED__"
@@ -14,7 +14,7 @@ object ConfigBackup {
     fun exportJson(rules: List<RuleEntity>, targets: List<TargetEntity>, prefs: Preferences): String {
         val root = JSONObject()
             .put("app", "sms-relay")
-            .put("version", 2)
+            .put("version", 3)
             .put("exportedAt", System.currentTimeMillis())
             .put("preferences", prefs.exportPrefs())
 
@@ -30,6 +30,7 @@ object ConfigBackup {
                     .put("matchMode", rule.matchMode)
                     .put("priority", rule.priority)
                     .put("stopOnMatch", rule.stopOnMatch)
+                    .put("simPattern", rule.simPattern)
             )
         }
         root.put("rules", ruleArray)
@@ -59,7 +60,7 @@ object ConfigBackup {
     ): String {
         val root = JSONObject(json)
         require(root.optString("app") == "sms-relay") { "不是 SmsRelay 导出的配置文件" }
-        require(root.optInt("version", 1) <= 2) { "配置文件版本过新" }
+        require(root.optInt("version", 1) <= 3) { "配置文件版本过新" }
 
         val existingTargets = store.observeAll().first()
         var targetCount = 0
@@ -130,7 +131,8 @@ object ConfigBackup {
                     enabled = o.optBoolean("enabled", true),
                     matchMode = o.optString("matchMode", RuleMode.REGEX),
                     priority = o.optInt("priority", 100),
-                    stopOnMatch = o.optBoolean("stopOnMatch", false)
+                    stopOnMatch = o.optBoolean("stopOnMatch", false),
+                    simPattern = o.optString("simPattern", "")
                 )
             )
             ruleCount++

@@ -10,6 +10,15 @@ import com.example.smsrelay.data.TargetEntity
 import com.example.smsrelay.data.TargetStore
 import com.example.smsrelay.data.TargetType
 import kotlinx.coroutines.flow.first
+import java.io.IOException
+
+sealed interface DispatchOutcome {
+    data object Done : DispatchOutcome
+    data object DeferredQuiet : DispatchOutcome
+    data class RetryableFailure(val error: String, val failedTargetIds: Set<Long>) : DispatchOutcome
+}
+
+private data class SendOutcome(val error: String?, val retryable: Boolean, val logId: Long)
 
 class ForwardDispatcher(context: Context) {
     private val appContext = context.applicationContext
@@ -27,36 +36,72 @@ class ForwardDispatcher(context: Context) {
         TargetType.TELEGRAM -> TelegramForwarder
         TargetType.SERVERCHAN -> ServerchanForwarder
         TargetType.PUSHPLUS -> PushplusForwarder
+        TargetType.BARK -> BarkForwarder
         else -> null
     }
 
-    /** 返回 true 表示因免打扰暂缓，调用方应保留待发队列；false 表示本次已处理完毕 */
-    suspend fun dispatch(sender: String, body: String, timestamp: Long, simLabel: String = ""): Boolean {
-        if (!prefs.masterEnabled) return false
-        if (!prefs.isSenderAllowed(sender)) return false
+    /** 规则试跑：只计算命中结果，不真正发送 */
+    suspend fun previewRules(sender: String, body: String, simLabel: String = ""): String {
+        val rules = db.ruleDao().observeAll().first()
+        val targets = store.observeAll().first().associateBy { it.id }
+        val matched = mutableListOf<String>()
+        val targetIds = LinkedHashSet<Long>()
+        for (rule in rules) {
+            if (!rule.enabled || !rule.matches(sender, body, simLabel)) continue
+            matched += rule.name
+            rule.targetIds().forEach { id ->
+                if (targets[id]?.enabled == true) targetIds.add(id)
+            }
+            if (rule.stopOnMatch) break
+        }
+        val names = targetIds.mapNotNull { targets[it]?.name }
+        return when {
+            matched.isEmpty() -> "未命中任何启用规则，不会转发"
+            names.isEmpty() -> "命中规则：${matched.joinToString("、")}\n但未勾选可用通道，不会转发"
+            else -> "命中规则：${matched.joinToString("、")}\n将转发到：${names.joinToString("、")}"
+        }
+    }
+
+    /** onlyTargetIds 非空时仅重发这些通道；isRetry 为 true 时不重复消耗去重与限流配额 */
+    suspend fun dispatch(
+        sender: String,
+        body: String,
+        timestamp: Long,
+        simLabel: String = "",
+        onlyTargetIds: Set<Long> = emptySet(),
+        isRetry: Boolean = false
+    ): DispatchOutcome {
+        if (!prefs.masterEnabled) return DispatchOutcome.Done
+        if (!prefs.isSenderAllowed(sender)) return DispatchOutcome.Done
 
         val rules = db.ruleDao().observeAll().first()
         val targets = store.observeAll().first().associateBy { it.id }
         val targetIds = LinkedHashSet<Long>()
         for (rule in rules) {
             if (!rule.enabled) continue
-            if (rule.matches(sender, body)) {
+            if (rule.matches(sender, body, simLabel)) {
                 rule.targetIds().forEach { id ->
                     if (targets[id]?.enabled == true) targetIds.add(id)
                 }
                 if (rule.stopOnMatch) break
             }
         }
-        if (targetIds.isEmpty()) return false
+        if (onlyTargetIds.isNotEmpty()) targetIds.retainAll(onlyTargetIds)
+        if (targetIds.isEmpty()) return DispatchOutcome.Done
 
         val now = System.currentTimeMillis()
-        if (prefs.isQuietNow(now)) return true
-        // 先只读查重、再判断限流，最后才写入去重窗口，避免限流丢弃时误消耗去重条目
-        if (prefs.isDuplicate(sender, body, now)) return false
-        if (!prefs.checkHourlyLimit(now)) return false
-        prefs.recordDedup(sender, body, now)
+        if (prefs.isQuietNow(now)) return DispatchOutcome.DeferredQuiet
+        if (!isRetry) {
+            if (prefs.isDuplicate(sender, body, now)) return DispatchOutcome.Done
+            if (!prefs.checkHourlyLimit(now)) return DispatchOutcome.Done
+            prefs.recordDedup(sender, body, now)
+        }
 
-        val safeBody = if (prefs.maskVerificationCode) VerificationCodeMasker.mask(body) else body
+        val safeBody = VerificationCodeMasker.apply(
+            body,
+            prefs.maskVerificationCode,
+            prefs.customMaskRules
+        )
         val visibleBody = if (prefs.includeBody) safeBody else "（已隐藏正文，仅转发发件人与时间）"
         val preview = if (prefs.includeBody) visibleBody.take(60) else "（已隐藏）"
         val logBody = if (prefs.storeBodyInLogs) safeBody else ""
@@ -68,9 +113,10 @@ class ForwardDispatcher(context: Context) {
             simLabel = simLabel,
             template = prefs.messageTemplate
         )
+        val retryableFailures = mutableListOf<Pair<Long, String>>()
         for (id in targetIds) {
             val target = targets[id] ?: continue
-            sendTo(
+            val outcome = sendTo(
                 target = target,
                 payload = payload.copy(template = target.template.ifBlank { prefs.messageTemplate }),
                 sender = sender,
@@ -79,8 +125,18 @@ class ForwardDispatcher(context: Context) {
                 simLabel = simLabel,
                 logBody = logBody
             )
+            if (outcome.retryable && outcome.error != null) {
+                retryableFailures += id to outcome.error
+            }
         }
-        return false
+        return if (retryableFailures.isNotEmpty()) {
+            DispatchOutcome.RetryableFailure(
+                error = retryableFailures.first().second,
+                failedTargetIds = retryableFailures.map { it.first }.toSet()
+            )
+        } else {
+            DispatchOutcome.Done
+        }
     }
 
     suspend fun sendTest(target: TargetEntity) {
@@ -115,14 +171,21 @@ class ForwardDispatcher(context: Context) {
             smsTimestamp = log.smsTimestamp,
             simLabel = log.simLabel,
             logBody = if (prefs.storeBodyInLogs) log.body else ""
-        )
+        ).error
+    }
+
+    suspend fun resendById(logId: Long): String? {
+        val log = db.logDao().getById(logId) ?: return "原日志已不存在"
+        return resend(log)
     }
 
     /** 记录派发阶段的异常（如数据库/加密错误），避免静默吞掉 */
     suspend fun logException(item: PendingEntity, throwable: Throwable?) {
         val message = throwable?.message ?: throwable?.javaClass?.simpleName ?: "未知错误"
-        val safeBody = if (prefs.maskVerificationCode) VerificationCodeMasker.mask(item.body) else item.body
-        db.logDao().insert(
+        val safeBody = VerificationCodeMasker.apply(
+            item.body, prefs.maskVerificationCode, prefs.customMaskRules
+        )
+        val logId = db.logDao().insert(
             LogEntity(
                 timestamp = System.currentTimeMillis(),
                 sender = item.sender,
@@ -137,7 +200,7 @@ class ForwardDispatcher(context: Context) {
             )
         )
         if (prefs.notifyOnFailure) {
-            NotificationHelper.notifyFailure(appContext, "转发流程", item.sender, message)
+            NotificationHelper.notifyFailure(appContext, "转发流程", item.sender, message, logId)
         }
     }
 
@@ -149,15 +212,18 @@ class ForwardDispatcher(context: Context) {
         smsTimestamp: Long,
         simLabel: String,
         logBody: String? = null
-    ): String? {
+    ): SendOutcome {
         val config = TargetConfig.fromJson(target.type, target.configJson)
         val forwarder = forwarderFor(target.type)
-        val error = when {
-            forwarder == null -> "未知通道类型: ${target.type}"
-            config == null -> "通道配置解析失败（密钥失效请重新编辑该通道）"
-            else -> runCatching { forwarder.send(config, payload) }.exceptionOrNull()?.message
+        val thrown = when {
+            forwarder == null -> ForwardException("未知通道类型: ${target.type}")
+            config == null -> ForwardException("通道配置解析失败（密钥失效请重新编辑该通道）")
+            else -> runCatching { forwarder.send(config, payload) }.exceptionOrNull()
         }
-        db.logDao().insert(
+        val error = thrown?.message
+        val retryable = thrown is ForwardException && thrown.retryable ||
+            thrown is IOException && thrown !is ForwardException
+        val logId = db.logDao().insert(
             LogEntity(
                 timestamp = System.currentTimeMillis(),
                 sender = sender,
@@ -173,8 +239,8 @@ class ForwardDispatcher(context: Context) {
             )
         )
         if (error != null && prefs.notifyOnFailure) {
-            NotificationHelper.notifyFailure(appContext, target.name, sender, error)
+            NotificationHelper.notifyFailure(appContext, target.name, sender, error, logId)
         }
-        return error
+        return SendOutcome(error, retryable, logId)
     }
 }

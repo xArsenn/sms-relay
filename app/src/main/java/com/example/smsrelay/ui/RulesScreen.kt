@@ -50,10 +50,12 @@ fun RulesScreen(
     targets: List<TargetEntity>,
     onSave: (RuleEntity) -> Unit,
     onDelete: (RuleEntity) -> Unit,
+    onPreview: (String, String, String, (String) -> Unit) -> Unit,
     onSimulate: () -> Unit
 ) {
     var editing by remember { mutableStateOf<RuleEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var showDryRun by remember { mutableStateOf(false) }
 
     Scaffold(
         floatingActionButton = {
@@ -64,10 +66,17 @@ fun RulesScreen(
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            Button(
-                onClick = onSimulate,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            ) { Text("模拟收到一条测试短信") }
+            ) {
+                OutlinedButton(onClick = { showDryRun = true }, modifier = Modifier.weight(1f)) {
+                    Text("规则试跑")
+                }
+                Button(onClick = onSimulate, modifier = Modifier.weight(1f)) {
+                    Text("模拟测试短信")
+                }
+            }
             Text(
                 "规则按优先级从小到大依次匹配，可选正则或包含模式；「命中即停」可阻止后续规则继续转发。",
                 style = MaterialTheme.typography.bodySmall,
@@ -89,8 +98,12 @@ fun RulesScreen(
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "${RuleMode.labels[rule.matchMode] ?: "正则匹配"} · 优先级 ${rule.priority}" +
-                                    if (rule.stopOnMatch) " · 命中即停" else "",
+                                buildString {
+                                    append(RuleMode.labels[rule.matchMode] ?: "正则匹配")
+                                    append(" · 优先级 ${rule.priority}")
+                                    if (rule.simPattern.isNotBlank()) append(" · ${rule.simPattern}")
+                                    if (rule.stopOnMatch) append(" · 命中即停")
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -127,6 +140,10 @@ fun RulesScreen(
         }
     }
 
+    if (showDryRun) {
+        DryRunDialog(onDismiss = { showDryRun = false }, onPreview = onPreview)
+    }
+
     if (showEditor) {
         RuleEditorDialog(
             initial = editing,
@@ -138,6 +155,49 @@ fun RulesScreen(
             }
         )
     }
+}
+
+@Composable
+private fun DryRunDialog(
+    onDismiss: () -> Unit,
+    onPreview: (String, String, String, (String) -> Unit) -> Unit
+) {
+    var sender by remember { mutableStateOf("10086") }
+    var body by remember { mutableStateOf("【测试】您的验证码是 123456，请注意查收。") }
+    var sim by remember { mutableStateOf("卡 1") }
+    var result by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("规则试跑（不会真的发送）") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(value = sender, onValueChange = { sender = it },
+                    label = { Text("模拟发件人") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = body, onValueChange = { body = it },
+                    label = { Text("模拟正文") }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Text("模拟 SIM 卡：", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("卡 1", "卡 2", "").forEach { label ->
+                        FilterChip(
+                            selected = sim == label,
+                            onClick = { sim = label },
+                            label = { Text(label.ifBlank { "不限" }) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { onPreview(sender, body, sim) { result = it } },
+                    modifier = Modifier.fillMaxWidth()) { Text("计算命中结果") }
+                if (result.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(result, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -156,6 +216,7 @@ private fun RuleEditorDialog(
     var matchMode by remember { mutableStateOf(initial?.matchMode ?: RuleMode.REGEX) }
     var priority by remember { mutableStateOf((initial?.priority ?: 100).toString()) }
     var stopOnMatch by remember { mutableStateOf(initial?.stopOnMatch ?: false) }
+    var simPattern by remember { mutableStateOf(initial?.simPattern ?: "") }
 
     val senderInvalid = matchMode == RuleMode.REGEX && sender.isNotBlank() &&
         runCatching { Regex(sender) }.isFailure
@@ -209,6 +270,12 @@ private fun RuleEditorDialog(
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = simPattern, onValueChange = { simPattern = it },
+                    label = { Text("SIM 卡条件（如 卡 1，多个用逗号分隔，留空=不限）") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = stopOnMatch, onCheckedChange = { stopOnMatch = it })
                     Text("命中即停（不再检查后续规则）")
@@ -253,7 +320,8 @@ private fun RuleEditorDialog(
                             enabled = enabled,
                             matchMode = matchMode,
                             priority = priority.toIntOrNull() ?: 100,
-                            stopOnMatch = stopOnMatch
+                            stopOnMatch = stopOnMatch,
+                            simPattern = simPattern.trim()
                         )
                     )
                 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.smsrelay.data.BarkConfig
 import com.example.smsrelay.data.DingtalkConfig
 import com.example.smsrelay.data.EmailConfig
 import com.example.smsrelay.data.FeishuConfig
@@ -124,7 +125,7 @@ fun TargetsScreen(
             if (targets.isEmpty()) {
                 item {
                     Text(
-                        "还没有转发通道。点击右下角按钮，添加邮箱、企微/钉钉/飞书群机器人、ntfy、Telegram 或微信推送通道。",
+                        "还没有转发通道。点击右下角按钮，添加邮箱、企微/钉钉/飞书群机器人、ntfy、Telegram、Bark 或微信推送通道。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -164,6 +165,7 @@ private fun fieldsFrom(target: TargetEntity?): Map<String, String> {
         is TelegramConfig -> mapOf("botToken" to c.botToken, "chatId" to c.chatId)
         is ServerchanConfig -> mapOf("sendKey" to c.sendKey)
         is PushplusConfig -> mapOf("token" to c.token, "topic" to c.topic)
+        is BarkConfig -> mapOf("serverUrl" to c.serverUrl, "deviceKey" to c.deviceKey, "title" to c.title)
         else -> emptyMap()
     }
 }
@@ -205,6 +207,7 @@ private fun TargetEditorDialog(
         TargetType.TELEGRAM -> fields["botToken"].orBlank() && fields["chatId"].orBlank()
         TargetType.SERVERCHAN -> fields["sendKey"].orBlank()
         TargetType.PUSHPLUS -> fields["token"].orBlank()
+        TargetType.BARK -> (serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) && fields["deviceKey"].orBlank()
         else -> url.startsWith("https://")
     }
 
@@ -226,7 +229,7 @@ private fun TargetEditorDialog(
                                 type = t
                                 fields = if (t == TargetType.EMAIL) {
                                     mapOf("smtpPort" to "465", "security" to "SSL")
-                                } else if (t == TargetType.NTFY) {
+                                } else if (t == TargetType.NTFY || t == TargetType.BARK) {
                                     mapOf("serverUrl" to "https://ntfy.sh")
                                 } else {
                                     fields.filterKeys { it == "webhookUrl" }
@@ -285,6 +288,11 @@ private fun TargetEditorDialog(
                         field("token", "PushPlus Token")
                         field("topic", "群组编码（可选）")
                     }
+                    TargetType.BARK -> {
+                        field("serverUrl", "Bark 服务地址（默认 https://api.day.app）")
+                        field("deviceKey", "Device Key（Bark App 中复制）", password = true)
+                        field("title", "通知标题（留空用默认标题）")
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -329,6 +337,9 @@ private fun TargetEditorDialog(
                         TargetType.SERVERCHAN -> ServerchanConfig(fields["sendKey"].orEmpty().trim())
                         TargetType.PUSHPLUS -> PushplusConfig(
                             fields["token"].orEmpty().trim(), fields["topic"].orEmpty().trim()
+                        )
+                        TargetType.BARK -> BarkConfig(
+                            serverUrl, fields["deviceKey"].orEmpty().trim(), fields["title"].orEmpty().trim()
                         )
                         else -> WecomConfig(url)
                     }

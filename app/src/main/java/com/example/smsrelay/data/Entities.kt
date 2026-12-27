@@ -16,6 +16,7 @@ object TargetType {
     const val TELEGRAM = "TELEGRAM"
     const val SERVERCHAN = "SERVERCHAN"
     const val PUSHPLUS = "PUSHPLUS"
+    const val BARK = "BARK"
 
     val labels = mapOf(
         EMAIL to "邮箱 SMTP",
@@ -26,10 +27,11 @@ object TargetType {
         NTFY to "ntfy",
         TELEGRAM to "Telegram Bot",
         SERVERCHAN to "Server 酱",
-        PUSHPLUS to "PushPlus"
+        PUSHPLUS to "PushPlus",
+        BARK to "Bark (iOS 推送)"
     )
 
-    val all = listOf(EMAIL, WECOM, DINGTALK, FEISHU, GENERIC, NTFY, TELEGRAM, SERVERCHAN, PUSHPLUS)
+    val all = listOf(EMAIL, WECOM, DINGTALK, FEISHU, GENERIC, NTFY, TELEGRAM, SERVERCHAN, PUSHPLUS, BARK)
 }
 
 object RuleMode {
@@ -62,17 +64,24 @@ data class RuleEntity(
     @ColumnInfo(name = "match_mode") val matchMode: String = RuleMode.REGEX,
     /** 数字越小越先执行 */
     val priority: Int = 100,
-    @ColumnInfo(name = "stop_on_match") val stopOnMatch: Boolean = false
+    @ColumnInfo(name = "stop_on_match") val stopOnMatch: Boolean = false,
+    /** SIM 卡条件，如「卡 1」或「卡 1,卡 2」，留空表示不限 */
+    @ColumnInfo(name = "sim_pattern") val simPattern: String = ""
 ) {
     fun targetIds(): List<Long> = runCatching {
         val array = JSONArray(targetIdsJson)
         (0 until array.length()).map { array.getLong(it) }
     }.getOrDefault(emptyList())
 
-    fun matches(sender: String, body: String): Boolean {
+    fun matches(sender: String, body: String, simLabel: String = ""): Boolean {
         val senderOk = matchField(senderPattern, sender)
         val bodyOk = matchField(bodyPattern, body)
-        return senderOk && bodyOk
+        val simOk = simPattern.isBlank() || simPattern
+            .split(",", "，", ";", "；")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .any { simLabel.contains(it, ignoreCase = true) }
+        return senderOk && bodyOk && simOk
     }
 
     private fun matchField(pattern: String, value: String): Boolean {
@@ -93,8 +102,17 @@ data class PendingEntity(
     val body: String,
     @ColumnInfo(name = "sms_timestamp") val smsTimestamp: Long,
     @ColumnInfo(name = "sim_label") val simLabel: String = "",
-    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis()
-)
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "retry_count") val retryCount: Int = 0,
+    @ColumnInfo(name = "next_retry_at") val nextRetryAt: Long = 0,
+    /** 仅重试上次失败的通道，避免已成功通道重复发送 */
+    @ColumnInfo(name = "retry_target_ids_json") val retryTargetIdsJson: String = "[]"
+) {
+    fun retryTargetIds(): Set<Long> = runCatching {
+        val array = JSONArray(retryTargetIdsJson)
+        (0 until array.length()).map { array.getLong(it) }.toSet()
+    }.getOrDefault(emptySet())
+}
 
 @Entity(tableName = "logs")
 data class LogEntity(
@@ -157,6 +175,11 @@ sealed interface TargetConfig {
                 TargetType.PUSHPLUS -> PushplusConfig(
                     o.optString("token"),
                     o.optString("topic")
+                )
+                TargetType.BARK -> BarkConfig(
+                    o.optString("serverUrl", "https://api.day.app"),
+                    o.optString("deviceKey"),
+                    o.optString("title")
                 )
                 else -> null
             }
@@ -244,5 +267,17 @@ data class PushplusConfig(val token: String, val topic: String = "") : TargetCon
     override fun toJson(): String = JSONObject().apply {
         put("token", token)
         put("topic", topic)
+    }.toString()
+}
+
+data class BarkConfig(
+    val serverUrl: String = "https://api.day.app",
+    val deviceKey: String,
+    val title: String = ""
+) : TargetConfig {
+    override fun toJson(): String = JSONObject().apply {
+        put("serverUrl", serverUrl)
+        put("deviceKey", deviceKey)
+        put("title", title)
     }.toString()
 }

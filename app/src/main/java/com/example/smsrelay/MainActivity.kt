@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.smsrelay.data.StatusAction
 import com.example.smsrelay.ui.LogsScreen
 import com.example.smsrelay.ui.RulesScreen
 import com.example.smsrelay.ui.SettingsScreen
@@ -75,6 +76,27 @@ class MainActivity : ComponentActivity() {
             )
         } catch (_: ActivityNotFoundException) {
             toast("当前系统不支持此设置页，请手动关闭电池优化")
+        }
+    }
+
+    private fun handleStatusAction(
+        action: StatusAction,
+        requestSms: () -> Unit,
+        requestNotifications: () -> Unit
+    ) {
+        when (action) {
+            StatusAction.SMS_PERMISSION -> requestSms()
+            StatusAction.BATTERY_OPTIMIZATION -> requestBatteryOptimization()
+            StatusAction.NOTIFICATION_PERMISSION -> requestNotifications()
+            StatusAction.EXACT_ALARM -> {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+                    } catch (_: ActivityNotFoundException) {
+                        toast("请到系统设置 → 应用 → 闹钟与提醒中允许精确闹钟")
+                    }
+                }
+            }
         }
     }
 
@@ -137,6 +159,9 @@ class MainActivity : ComponentActivity() {
                                 targets = vm.targets.value,
                                 onSave = vm::saveRule,
                                 onDelete = vm::deleteRule,
+                                onPreview = { sender, body, sim, onResult ->
+                                    vm.previewRules(sender, body, sim, onResult)
+                                },
                                 onSimulate = { vm.simulateIncomingSms(); toast("已模拟一条测试短信") }
                             )
                             1 -> TargetsScreen(
@@ -170,7 +195,17 @@ class MainActivity : ComponentActivity() {
                                     onRequestSmsPermission = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
                                     onRequestBatteryOptimization = ::requestBatteryOptimization,
                                     onExportConfig = { exportConfigText(vm.exportConfig()) },
-                                    onImportConfig = { json -> vm.importConfig(json) { msg -> toast(msg ?: "导入完成") } }
+                                    onImportConfig = { json -> vm.importConfig(json) { msg -> toast(msg ?: "导入完成") } },
+                                    onStatusAction = { action ->
+                                        handleStatusAction(
+                                            action,
+                                            requestSms = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
+                                            requestNotifications = {
+                                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            }
+                                        )
+                                    },
+                                    onCheckStatus = { onResult -> vm.runDiagnostics(onResult) }
                                 )
                             }
                         }

@@ -47,7 +47,10 @@ interface LogDao {
     fun observeRecent(limit: Int = 200): Flow<List<LogEntity>>
 
     @Insert
-    suspend fun insert(log: LogEntity)
+    suspend fun insert(log: LogEntity): Long
+
+    @Query("SELECT * FROM logs WHERE id = :id")
+    suspend fun getById(id: Long): LogEntity?
 
     @Query("DELETE FROM logs")
     suspend fun clear()
@@ -61,11 +64,14 @@ interface LogDao {
 
 @Dao
 interface PendingDao {
-    @Query("SELECT * FROM pending ORDER BY created_at ASC LIMIT 200")
-    suspend fun getAll(): List<PendingEntity>
+    @Query("SELECT * FROM pending WHERE next_retry_at <= :now ORDER BY created_at ASC LIMIT 200")
+    suspend fun getDue(now: Long = Long.MAX_VALUE): List<PendingEntity>
 
     @Insert
     suspend fun insert(item: PendingEntity): Long
+
+    @Update
+    suspend fun update(item: PendingEntity)
 
     @Delete
     suspend fun delete(item: PendingEntity)

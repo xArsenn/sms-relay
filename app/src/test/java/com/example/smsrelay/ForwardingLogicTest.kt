@@ -5,6 +5,7 @@ import com.example.smsrelay.data.RuleEntity
 import com.example.smsrelay.data.RuleMode
 import com.example.smsrelay.forwarder.ForwardPayload
 import com.example.smsrelay.forwarder.VerificationCodeMasker
+import com.example.smsrelay.worker.PendingQueueDrainer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -74,5 +75,36 @@ class ForwardingLogicTest {
         val normal = "【中国移动】您本月消费 128.50 元，余额 100 元。"
         assertEquals(normal, VerificationCodeMasker.mask(normal))
         assertFalse(VerificationCodeMasker.containsCode(normal))
+    }
+
+    @Test
+    fun customMaskRulesAndCombined() {
+        val rules = "\\d{17}[\\dX]=>身份证已打码\n1[3-9]\\d{9}=>手机号已打码"
+        val text = "【银行】验证码 654321，身份证 110101199001011234，联系 13800138000"
+        assertEquals(
+            "【银行】验证码 ******，身份证 身份证已打码，联系 手机号已打码",
+            VerificationCodeMasker.apply(text, maskCode = true, customRules = rules)
+        )
+        assertEquals(text, VerificationCodeMasker.maskCustom(text, "非法正则[=>x"))
+    }
+
+    @Test
+    fun simCardRuleCondition() {
+        val rule = RuleEntity(name = "dual", simPattern = "卡 1,卡 2", matchMode = RuleMode.CONTAINS, bodyPattern = "验证码")
+        assertTrue(rule.matches("10086", "验证码 123456", "卡 1"))
+        assertTrue(rule.matches("10086", "验证码 123456", "卡 2"))
+        assertFalse(rule.matches("10086", "验证码 123456", ""))
+
+        val simOnly = RuleEntity(name = "sim1", simPattern = "卡 1")
+        assertTrue(simOnly.matches("任意", "任意", "卡 1"))
+        assertFalse(simOnly.matches("任意", "任意", "卡 2"))
+    }
+
+    @Test
+    fun retryBackoffIncreases() {
+        assertTrue(PendingQueueDrainer.backoffMillis(1) < PendingQueueDrainer.backoffMillis(2))
+        assertTrue(PendingQueueDrainer.backoffMillis(2) < PendingQueueDrainer.backoffMillis(3))
+        assertEquals(600_000L, PendingQueueDrainer.backoffMillis(4)) // 退避上限
+        assertEquals(30_000L, PendingQueueDrainer.backoffMillis(1))
     }
 }

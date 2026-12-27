@@ -1,6 +1,6 @@
 # 短信转发器 SmsRelay
 
-Android 应用：把收到的短信按规则自动转发到**邮箱、企业微信、钉钉、飞书、ntfy、Telegram、Server 酱、PushPlus** 或任意自定义 Webhook。
+Android 应用：把收到的短信按规则自动转发到**邮箱、企业微信、钉钉、飞书、ntfy、Telegram、Bark、Server 酱、PushPlus** 或任意自定义 Webhook。
 
 > 仅支持 Android。iOS 不允许第三方 App 读取短信。
 
@@ -9,23 +9,27 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 **可靠转发**
 - 收到短信立即写入 Room 待发队列，再由 WorkManager 后台派发；进程被杀、断网、免打扰都不丢短信
 - 免打扰时段结束后由系统闹钟（AlarmManager）定点补发，开机 / 时区变化自动恢复调度
-- 滑动窗口去重、每小时转发上限、失败通知提醒 + 日志页一键重发 + 手动补发待发队列
+- 临时失败（5xx / 超时 / 断网）自动退避重发最多 3 次，且只重试失败通道；永久失败（4xx / 鉴权错）直接记日志与通知
+- 失败通知带「重发」快捷按钮，不必打开 App；日志页也可一键重发或手动补发待发队列
+- 滑动窗口去重、每小时转发上限
 - 日志成功 / 失败筛选，自动过期清理（可配置天数，上限 500 条）
 
 **规则引擎**
 - 正则 / 包含两种匹配模式，支持发件人与正文条件
-- 优先级排序、命中即停、全局发件人白名单
+- 优先级排序、命中即停、全局发件人白名单、双卡（卡 1 / 卡 2）条件
+- 规则试跑器：输入模拟发件人和正文，不发送即预览命中规则与目标通道
 - 一条短信可命中多条规则并分发到多个通道
 
-**9 种通道**
+**10 种通道**
 - 邮箱 SMTP（SSL / STARTTLS，AUTH PLAIN / LOGIN 自动协商）
 - 企业微信群机器人、钉钉群机器人（加签）、飞书群机器人（签名校验）
-- ntfy、Telegram Bot、Server 酱、PushPlus
+- ntfy、Telegram Bot、Bark（iOS 推送）、Server 酱、PushPlus
 - 自定义 Webhook（自定义请求头 + 自定义 JSON 请求体模板）
 
 **隐私与可迁移**
 - Android Keystore（AES-256-GCM）加密保存所有密码与机器人密钥，兼容旧版明文配置自动迁移；密钥失效时降级提示而不闪退
-- 验证码自动打码（默认开启，把 4~8 位验证码替换为 `*`）
+- 验证码自动打码（默认开启，把 4~8 位验证码替换为 `*`）+ 自定义脱敏正则（如身份证号、手机号）
+- 运行状态自检：一键检查短信权限、通知权限、电池优化、精确闹钟、通道绑定与待发队列
 - 总开关、隐藏正文、仅 Wi-Fi 转发、双卡标识、设备备注、日志不保存正文开关
 - 配置 JSON 导入 / 导出：脱敏密码、机器人密钥、**Webhook URL 中的 key/token 参数**与认证请求头；导入同名通道时保留本机原密钥
 
@@ -61,6 +65,9 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 ### Telegram Bot
 找 [@BotFather](https://t.me/BotFather) 创建 Bot 拿 Token，把 Bot 拉进目标群或发给自己的 Chat ID（可通过 `getUpdates` 获取）。
 
+### Bark（iPhone 接收推送）
+在 iPhone 安装 Bark App，复制其 Device Key；默认服务地址 `https://api.day.app`（可填自托管地址），即可把 Android 短信推送到 iPhone。
+
 ### Server 酱 / PushPlus
 - Server 酱：在 [sct.ftqq.com](https://sct.ftqq.com/) 获取 SendKey，消息通过微信服务号推送
 - PushPlus：在 [pushplus.plus](https://www.pushplus.plus/) 获取 Token，可填群组编码实现多人推送
@@ -84,22 +91,24 @@ app/src/main/java/com/example/smsrelay/
 ├── receiver/
 │   ├── SmsReceiver.kt          # 短信广播接收，识别双卡并持久化到待发队列
 │   ├── PendingAlarmReceiver.kt # 闹钟触发补发
-│   └── BootReceiver.kt         # 开机/时区变化恢复调度
+│   ├── BootReceiver.kt         # 开机/时区变化恢复调度
+│   └── ResendActionReceiver.kt # 通知栏「重发」按钮
 ├── worker/
 │   ├── ForwardWorker.kt        # WorkManager 触发队列消费
 │   ├── PendingQueueDrainer.kt  # 待发队列消费、网络与免打扰判断、日志清理
 │   └── PendingScheduler.kt     # AlarmManager 精确/兼容闹钟调度
 ├── forwarder/
-│   ├── ForwardDispatcher.kt    # 规则匹配 + 去重限流 + 分发 + 日志
+│   ├── ForwardDispatcher.kt    # 规则匹配 + 去重限流 + 分发 + 临时失败判定 + 日志
 │   ├── MessageForwarders.kt    # 8 种 HTTP 通道 + 模板渲染 + 响应容错
 │   ├── SmtpForwarder.kt        # 原生 SMTP 客户端（PLAIN/LOGIN）
-│   ├── VerificationCodeMasker.kt # 验证码打码
+│   ├── VerificationCodeMasker.kt # 验证码与自定义正则打码
 │   └── NotificationHelper.kt   # 失败通知渠道
 ├── data/
-│   ├── Entities.kt / Daos.kt / SmsRelayDatabase.kt  # Room v3（含 v1→v2→v3 迁移）
+│   ├── Entities.kt / Daos.kt / SmsRelayDatabase.kt  # Room v4（含 v1→v2→v3→v4 迁移）
 │   ├── Preferences.kt / QuietHours.kt               # 设置、去重、限流、免打扰
 │   ├── SecretBox.kt / TargetStore.kt                # Keystore 加密存取
-│   └── ConfigBackup.kt         # 配置导入导出（深度脱敏）
+│   ├── ConfigBackup.kt         # 配置导入导出（深度脱敏）
+│   └── StatusDiagnostics.kt    # 运行状态一键自检
 └── ui/                          # 规则 / 通道 / 日志 / 设置 四个页面
 app/src/test/java/               # JUnit 单元测试（脱敏、验证码、免打扰、规则、模板）
 ```
@@ -124,4 +133,4 @@ CI 在每次 push / PR 时都会运行单元测试并编译 Debug APK。
 ## 云端自动编译与发版
 
 - `.github/workflows/build-apk.yml`：推送到 `main`、提 PR 或手动触发时，运行单元测试并在 Ubuntu 云端编译 Debug APK，产物 `sms-relay-debug` 保留 30 天
-- `.github/workflows/release.yml`：推送 `v*` 标签（如 `git tag v1.1.0 && git push origin v1.1.0`）时自动创建 GitHub Release 并附上 APK
+- `.github/workflows/release.yml`：推送 `v*` 标签（如 `git tag v1.2.0 && git push origin v1.2.0`）时自动创建 GitHub Release 并附上 APK

@@ -6,19 +6,20 @@ import android.net.NetworkCapabilities
 import com.example.smsrelay.data.PendingEntity
 import com.example.smsrelay.data.Preferences
 import com.example.smsrelay.data.SmsRelayDatabase
+import com.example.smsrelay.forwarder.DispatchOutcome
 import com.example.smsrelay.forwarder.ForwardDispatcher
+import org.json.JSONArray
 
-/** 消费持久化待发队列：免打扰与断网时保留，条件满足后自动补发。 */
+/** 消费持久化待发队列：免打扰、断网与临时失败时保留并安排补发。 */
 class PendingQueueDrainer(context: Context) {
     private val appContext = context.applicationContext
     private val db = SmsRelayDatabase.get(appContext)
     private val prefs = Preferences(appContext)
     private val dispatcher = ForwardDispatcher(appContext)
 
-    /** 返回 true 表示条件未满足且已安排闹钟补发，WorkManager 无需再重试 */
     suspend fun drain(): Boolean {
         if (!prefs.masterEnabled) {
-            db.pendingDao().getAll().forEach { db.pendingDao().delete(it) }
+            db.pendingDao().getDue().forEach { db.pendingDao().delete(it) }
             return false
         }
         val now = System.currentTimeMillis()
@@ -30,26 +31,52 @@ class PendingQueueDrainer(context: Context) {
             PendingScheduler.scheduleAfter(appContext, 120_000L)
             return false
         }
-        val items = runCatching { db.pendingDao().getAll() }.getOrDefault(emptyList())
+        val items = runCatching { db.pendingDao().getDue(now) }.getOrDefault(emptyList())
         if (items.isEmpty()) {
             PendingScheduler.cancel(appContext)
             cleanupLogs()
             return false
         }
         for (item in items) {
+            val failedIds = item.retryTargetIds()
             val result = runCatching {
-                dispatcher.dispatch(item.sender, item.body, item.smsTimestamp, item.simLabel)
+                dispatcher.dispatch(
+                    sender = item.sender,
+                    body = item.body,
+                    timestamp = item.smsTimestamp,
+                    simLabel = item.simLabel,
+                    onlyTargetIds = failedIds,
+                    isRetry = item.retryCount > 0
+                )
             }
             if (result.isFailure) {
                 dispatcher.logException(item, result.exceptionOrNull())
                 db.pendingDao().delete(item)
                 continue
             }
-            if (result.getOrDefault(false)) {
-                scheduleQuietEnd()
-                return false
+            when (val outcome = result.getOrDefault(DispatchOutcome.Done)) {
+                DispatchOutcome.DeferredQuiet -> {
+                    scheduleQuietEnd()
+                    return false
+                }
+                is DispatchOutcome.RetryableFailure -> {
+                    if (item.retryCount < MAX_RETRIES) {
+                        val nextCount = item.retryCount + 1
+                        val delay = backoffMillis(nextCount)
+                        db.pendingDao().update(
+                            item.copy(
+                                retryCount = nextCount,
+                                nextRetryAt = System.currentTimeMillis() + delay,
+                                retryTargetIdsJson = JSONArray(outcome.failedTargetIds.toList()).toString()
+                            )
+                        )
+                        PendingScheduler.scheduleAfter(appContext, delay)
+                    } else {
+                        db.pendingDao().delete(item)
+                    }
+                }
+                DispatchOutcome.Done -> db.pendingDao().delete(item)
             }
-            db.pendingDao().delete(item)
         }
         cleanupLogs()
         return false
@@ -80,7 +107,6 @@ class PendingQueueDrainer(context: Context) {
         db.logDao().keepLatest(500)
     }
 
-    /** 供 newly received SMS 立即入队使用 */
     suspend fun enqueue(sender: String, body: String, timestamp: Long, simLabel: String) {
         db.pendingDao().insert(
             PendingEntity(
@@ -90,5 +116,15 @@ class PendingQueueDrainer(context: Context) {
                 simLabel = simLabel
             )
         )
+    }
+
+    companion object {
+        const val MAX_RETRIES = 3
+
+        fun backoffMillis(retryCount: Int): Long = when (retryCount) {
+            1 -> 30_000L
+            2 -> 120_000L
+            else -> 600_000L
+        }
     }
 }

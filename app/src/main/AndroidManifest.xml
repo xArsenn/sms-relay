@@ -45,6 +45,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".receiver.ResendActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".receiver.BootReceiver"
             android:exported="false">
             <intent-filter>
