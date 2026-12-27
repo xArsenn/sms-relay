@@ -1,0 +1,6 @@
+v2.0.0
+- New application ID com.github.xarsenn.smsrelay (uninstall previous versions before installing)
+- First-run setup wizard and optional biometric app lock
+- Signed release APK builds and reproducible archive settings
+- Fastlane metadata, English documentation and privacy policy
+- Room v1-v4 migration tests

@@ -30,6 +30,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SetupWizardActivity"
+            android:exported="false"
+            android:label="@string/app_name" />
+
         <!-- 仅接收系统发出的短信广播，避免被任意第三方伪造广播触发转发 -->
         <receiver
             android:name=".receiver.SmsReceiver"

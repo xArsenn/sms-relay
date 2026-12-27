@@ -1,0 +1,17 @@
+SmsRelay automatically forwards incoming Android SMS to the destinations you configure, with no backend and no third-party relay.
+
+Supported destinations (10):
+- Email via SMTP (SSL / STARTTLS, AUTH PLAIN and LOGIN)
+- WeCom, DingTalk (with signing) and Feishu (with signing) group bots
+- ntfy, Telegram Bot, Bark (push to iPhone), ServerChan, PushPlus
+- Custom Webhook with custom headers and JSON body template
+
+Highlights:
+- Rule engine: regex or substring matching, sender/body/SIM conditions, priority, stop-on-match, sender whitelist
+- Rule dry-run: preview which rules and channels a sample message would hit before sending
+- Reliability: pending queue persisted in Room, automatic rescheduling after quiet hours or reboot, exponential backoff for temporary failures
+- Privacy: verification codes masked by default, custom redaction regex, optional hidden body, no body stored in logs, optional app lock
+- Security: SMTP passwords and bot secrets encrypted with Android Keystore (AES-256-GCM); exported backups redact all secrets
+- Diagnostics: one-tap status check for permissions, battery optimization, exact alarms and queue health
+
+Android only. iOS does not allow third-party apps to read SMS. Source code, privacy policy and issue tracker are available on GitHub.

@@ -1,5 +1,7 @@
 # 短信转发器 SmsRelay
 
+[English](README.en.md) · [隐私政策](PRIVACY.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [更新日志](CHANGELOG.md)
+
 Android 应用：把收到的短信按规则自动转发到**邮箱、企业微信、钉钉、飞书、ntfy、Telegram、Bark、Server 酱、PushPlus** 或任意自定义 Webhook。
 
 > 仅支持 Android。iOS 不允许第三方 App 读取短信。
@@ -7,6 +9,7 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 ## 功能
 
 **可靠转发**
+- 首次启动四步向导（权限 → 建通道 → 发测试 → 绑定规则），装完即可用
 - 收到短信立即写入 Room 待发队列，再由 WorkManager 后台派发；进程被杀、断网、免打扰都不丢短信
 - 免打扰时段结束后由系统闹钟（AlarmManager）定点补发，开机 / 时区变化自动恢复调度
 - 临时失败（5xx / 超时 / 断网）自动退避重发最多 3 次，且只重试失败通道；永久失败（4xx / 鉴权错）直接记日志与通知
@@ -30,7 +33,7 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 - Android Keystore（AES-256-GCM）加密保存所有密码与机器人密钥，兼容旧版明文配置自动迁移；密钥失效时降级提示而不闪退
 - 验证码自动打码（默认开启，把 4~8 位验证码替换为 `*`）+ 自定义脱敏正则（如身份证号、手机号）
 - 运行状态自检：一键检查短信权限、通知权限、电池优化、精确闹钟、通道绑定与待发队列
-- 总开关、隐藏正文、仅 Wi-Fi 转发、双卡标识、设备备注、日志不保存正文开关
+- 总开关、隐藏正文、仅 Wi-Fi 转发、双卡标识、设备备注、日志不保存正文开关、生物识别 / 锁屏密码应用锁
 - 配置 JSON 导入 / 导出：脱敏密码、机器人密钥、**Webhook URL 中的 key/token 参数**与认证请求头；导入同名通道时保留本机原密钥
 
 **消息模板**
@@ -39,12 +42,13 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 
 ## 快速开始
 
-1. 用 **Android Studio Ladybug 或更新版本**打开本目录（需 **JDK 17** + Android SDK 35），首次同步会自动下载 Gradle 8.7
+1. 包名已改为 `com.github.xarsenn.smsrelay`；**若已安装 1.x 版本，需先卸载旧版再安装新版**（Android 不允许跨包名覆盖升级）
+2. 用 **Android Studio Ladybug 或更新版本**打开本目录（需 **JDK 17** + Android SDK 35），首次同步会自动下载 Gradle 8.7
    - 注意：Android Studio 2026 自带 JBR 25，而本项目使用 Kotlin 1.9.24，不兼容 Java 25。请在 **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK** 中选择或下载 **JDK 17**，再同步工程
-2. 手机开启「开发者选项 → USB 调试」，连接后点击 Run 安装到手机；也可直接下载 GitHub Actions / Releases 提供的 APK
-3. 打开 App，授予「接收短信」与「通知」权限；在「设置」页申请忽略电池优化，并在系统设置中允许后台运行/自启动；Android 12+ 如提示"闹钟权限"，请允许以保证免打扰后准时补发
-4. 到「通道」页添加至少一个目标，点「发送测试」验证
-5. 到「规则」页确认「转发全部短信」规则已勾选目标通道（或新建过滤规则）
+3. 手机开启「开发者选项 → USB 调试」，连接后点击 Run 安装到手机；也可直接下载 GitHub Actions / Releases 提供的 APK
+4. 打开 App 会进入四步向导；也可在设置页使用「运行状态自检」逐项检查。授予「接收短信」与「通知」权限；在「设置」页申请忽略电池优化，并在系统设置中允许后台运行/自启动；Android 12+ 如提示"闹钟权限"，请允许以保证免打扰后准时补发
+5. 到「通道」页添加至少一个目标，点「发送测试」验证
+6. 到「规则」页确认「转发全部短信」规则已勾选目标通道（或新建过滤规则）
 
 ## 各通道配置方法
 
@@ -86,8 +90,8 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 ## 技术结构
 
 ```
-app/src/main/java/com/example/smsrelay/
-├── SmsRelayApp.kt / MainActivity.kt
+app/src/main/java/com/github/xarsenn/smsrelay/
+├── SmsRelayApp.kt / MainActivity.kt / SetupWizardActivity.kt  # 入口与首次向导
 ├── receiver/
 │   ├── SmsReceiver.kt          # 短信广播接收，识别双卡并持久化到待发队列
 │   ├── PendingAlarmReceiver.kt # 闹钟触发补发
@@ -99,18 +103,18 @@ app/src/main/java/com/example/smsrelay/
 │   └── PendingScheduler.kt     # AlarmManager 精确/兼容闹钟调度
 ├── forwarder/
 │   ├── ForwardDispatcher.kt    # 规则匹配 + 去重限流 + 分发 + 临时失败判定 + 日志
-│   ├── MessageForwarders.kt    # 8 种 HTTP 通道 + 模板渲染 + 响应容错
+│   ├── MessageForwarders.kt    # 9 种 HTTP 通道 + 模板渲染 + 响应容错
 │   ├── SmtpForwarder.kt        # 原生 SMTP 客户端（PLAIN/LOGIN）
 │   ├── VerificationCodeMasker.kt # 验证码与自定义正则打码
 │   └── NotificationHelper.kt   # 失败通知渠道
 ├── data/
-│   ├── Entities.kt / Daos.kt / SmsRelayDatabase.kt  # Room v4（含 v1→v2→v3→v4 迁移）
+│   ├── Entities.kt / Daos.kt / SmsRelayDatabase.kt / SmsRelayMigrations.kt  # Room v4（v1→v2→v3→v4 迁移 SQL 单一来源）
 │   ├── Preferences.kt / QuietHours.kt               # 设置、去重、限流、免打扰
 │   ├── SecretBox.kt / TargetStore.kt                # Keystore 加密存取
 │   ├── ConfigBackup.kt         # 配置导入导出（深度脱敏）
 │   └── StatusDiagnostics.kt    # 运行状态一键自检
 └── ui/                          # 规则 / 通道 / 日志 / 设置 四个页面
-app/src/test/java/               # JUnit 单元测试（脱敏、验证码、免打扰、规则、模板）
+app/src/test/java/               # JUnit 单元测试（脱敏、验证码、免打扰、规则、模板、Room 迁移）
 ```
 
 技术栈：Kotlin 1.9 + Jetpack Compose (Material 3) + Room 2.6 + WorkManager 2.9 + OkHttp 4.12，`compileSdk 35` / `minSdk 26`，无后端、无第三方中转。
@@ -130,7 +134,14 @@ CI 在每次 push / PR 时都会运行单元测试并编译 Debug APK。
 - **验证码短信**：默认会对 4~8 位验证码打码，但转发验证码到群里仍有账号安全风险，建议用「正文正则」或「发件人白名单」只转发需要的短信，或开启「隐藏短信正文」。
 - **免打扰说明**：短信先落库为待发队列，免打扰时段结束后由系统闹钟补发，不消耗去重与限流配额；实际恢复时间取决于系统省电策略。
 
+## 分发与政策说明
+
+- **Google Play**：`RECEIVE_SMS` 属短信权限组，Play 要求应用先被设为默认短信/助理处理程序并提交权限声明表单，本项目以侧载 / F-Droid 分发为主。
+- **Play Protect**：从浏览器、IM 或文件管理器安装声明 `RECEIVE_SMS` 的 APK 可能被自动拦截；通过 F-Droid 客户端安装不受该「互联网旁加载」规则影响。
+- **Android 16 QPR2**：对非默认应用，含 SMS Retriever 哈希的短信会被延迟约 3 小时投递。
+- 仓库已按 Fastlane 结构准备 `fastlane/metadata/android/en-US/` 元数据，便于后续提交 F-Droid。
+
 ## 云端自动编译与发版
 
-- `.github/workflows/build-apk.yml`：推送到 `main`、提 PR 或手动触发时，运行单元测试并在 Ubuntu 云端编译 Debug APK，产物 `sms-relay-debug` 保留 30 天
-- `.github/workflows/release.yml`：推送 `v*` 标签（如 `git tag v1.2.0 && git push origin v1.2.0`）时自动创建 GitHub Release 并附上 APK
+- `.github/workflows/build-apk.yml`：推送到 `main`、提 PR 或手动触发时，运行单元测试并编译 Debug APK；若配置了仓库 Secrets（`SMSRELAY_KEYSTORE_BASE64` / `SMSRELAY_KEYSTORE_PASSWORD` / `SMSRELAY_KEY_ALIAS` / `SMSRELAY_KEY_PASSWORD`），同时产出正式签名 Release APK
+- `.github/workflows/release.yml`：推送 `v*` 标签时自动创建 GitHub Release，优先附正式签名 Release APK（无密钥时回退 Debug APK）

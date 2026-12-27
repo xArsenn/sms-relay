@@ -1,0 +1,46 @@
+name: Bug report
+description: Report a reproducible problem with SmsRelay
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      placeholder: "2.0.0 (versionCode 5)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: "Xiaomi 14 / Android 15 / HyperOS 2"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ... 2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / log error
+      description: Please redact any SMS content, phone numbers, tokens and Webhook URLs.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks performed
+      options:
+        - label: I ran Settings → Run status diagnostics and all items are OK
+        - label: I verified the channel with "Send test"
+        - label: I redacted all sensitive data from this report

@@ -1,0 +1,82 @@
+package com.github.xarsenn.smsrelay.data
+
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
+
+enum class StatusAction { SMS_PERMISSION, NOTIFICATION_PERMISSION, BATTERY_OPTIMIZATION, EXACT_ALARM }
+
+data class StatusCheck(
+    val title: String,
+    val ok: Boolean,
+    val detail: String,
+    val action: StatusAction? = null
+)
+
+/** 一键自检：找出国产 Rom / 系统权限导致的转发失效原因 */
+object StatusDiagnostics {
+    fun exactAlarmGranted(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
+
+    fun collect(
+        context: Context,
+        pendingCount: Int,
+        targetCount: Int,
+        boundRuleCount: Int
+    ): List<StatusCheck> {
+        val checks = mutableListOf<StatusCheck>()
+        val smsOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+        checks += StatusCheck(
+            "短信接收权限", smsOk,
+            if (smsOk) "已授予，可以监听短信广播" else "未授予，无法接收短信",
+            if (smsOk) null else StatusAction.SMS_PERMISSION
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val notifOk = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            checks += StatusCheck(
+                "通知权限", notifOk,
+                if (notifOk) "失败提醒与一键重发可正常弹出" else "未授予，转发失败时不会有通知",
+                if (notifOk) null else StatusAction.NOTIFICATION_PERMISSION
+            )
+        }
+
+        val power = context.getSystemService(PowerManager::class.java)
+        val batteryOk = power == null || power.isIgnoringBatteryOptimizations(context.packageName)
+        checks += StatusCheck(
+            "电池优化白名单", batteryOk,
+            if (batteryOk) "已忽略电池优化" else "未加入白名单，后台广播/闹钟可能被拦截",
+            if (batteryOk) null else StatusAction.BATTERY_OPTIMIZATION
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val alarmOk = exactAlarmGranted(context)
+            checks += StatusCheck(
+                "精确闹钟权限", alarmOk,
+                if (alarmOk) "免打扰结束后可准时补发" else "未授予，免打扰补发可能被系统延迟",
+                if (alarmOk) null else StatusAction.EXACT_ALARM
+            )
+        }
+
+        checks += StatusCheck(
+            "转发通道", targetCount > 0,
+            if (targetCount > 0) "已配置 $targetCount 个通道" else "尚未配置任何通道，请先到「通道」页添加"
+        )
+        checks += StatusCheck(
+            "规则绑定", boundRuleCount > 0,
+            if (boundRuleCount > 0) "有 $boundRuleCount 条启用规则已绑定通道" else "没有启用规则绑定可用通道，请到「规则」页勾选"
+        )
+        checks += StatusCheck(
+            "待发队列", pendingCount == 0,
+            if (pendingCount == 0) "无待补发短信" else "有 $pendingCount 条短信等待补发（免打扰或暂态失败）"
+        )
+        return checks
+    }
+}

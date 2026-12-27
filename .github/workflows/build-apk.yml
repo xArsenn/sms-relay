@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+env:
+  SMSRELAY_KEYSTORE_BASE64: ${{ secrets.SMSRELAY_KEYSTORE_BASE64 }}
+  SMSRELAY_KEYSTORE_PASSWORD: ${{ secrets.SMSRELAY_KEYSTORE_PASSWORD }}
+  SMSRELAY_KEY_ALIAS: ${{ secrets.SMSRELAY_KEY_ALIAS }}
+  SMSRELAY_KEY_PASSWORD: ${{ secrets.SMSRELAY_KEY_PASSWORD }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,10 +40,29 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Upload APK
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: sms-relay-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Prepare release keystore
+        if: env.SMSRELAY_KEYSTORE_BASE64 != ''
+        run: |
+          echo "$SMSRELAY_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/smsrelay-release.jks"
+          echo "SMSRELAY_KEYSTORE_PATH=$RUNNER_TEMP/smsrelay-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
+        if: env.SMSRELAY_KEYSTORE_BASE64 != ''
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Upload Release APK
+        if: env.SMSRELAY_KEYSTORE_BASE64 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sms-relay-release
+          path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
           if-no-files-found: error
