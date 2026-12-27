@@ -7,9 +7,10 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 ## 功能
 
 **可靠转发**
-- 监听 `SMS_RECEIVED` 广播，经 WorkManager 后台派发，进程被杀后仍能排队重试
-- 失败通知提醒 + 日志页一键重发
-- 滑动窗口去重（防同机型重复投递）、每小时转发上限、免打扰时段
+- 收到短信立即写入 Room 待发队列，再由 WorkManager 后台派发；进程被杀、断网、免打扰都不丢短信
+- 免打扰时段结束后由系统闹钟（AlarmManager）定点补发，开机 / 时区变化自动恢复调度
+- 滑动窗口去重、每小时转发上限、失败通知提醒 + 日志页一键重发 + 手动补发待发队列
+- 日志成功 / 失败筛选，自动过期清理（可配置天数，上限 500 条）
 
 **规则引擎**
 - 正则 / 包含两种匹配模式，支持发件人与正文条件
@@ -17,15 +18,16 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 - 一条短信可命中多条规则并分发到多个通道
 
 **9 种通道**
-- 邮箱 SMTP（SSL / STARTTLS / AUTH LOGIN）
+- 邮箱 SMTP（SSL / STARTTLS，AUTH PLAIN / LOGIN 自动协商）
 - 企业微信群机器人、钉钉群机器人（加签）、飞书群机器人（签名校验）
 - ntfy、Telegram Bot、Server 酱、PushPlus
 - 自定义 Webhook（自定义请求头 + 自定义 JSON 请求体模板）
 
 **隐私与可迁移**
-- Android Keystore（AES-256-GCM）加密保存所有密码与机器人密钥，兼容旧版明文配置自动迁移
-- 总开关、隐藏正文、仅 Wi-Fi 转发、双卡标识、设备备注
-- 配置 JSON 导入 / 导出（导出自动脱敏，导入保留同名通道原密钥）
+- Android Keystore（AES-256-GCM）加密保存所有密码与机器人密钥，兼容旧版明文配置自动迁移；密钥失效时降级提示而不闪退
+- 验证码自动打码（默认开启，把 4~8 位验证码替换为 `*`）
+- 总开关、隐藏正文、仅 Wi-Fi 转发、双卡标识、设备备注、日志不保存正文开关
+- 配置 JSON 导入 / 导出：脱敏密码、机器人密钥、**Webhook URL 中的 key/token 参数**与认证请求头；导入同名通道时保留本机原密钥
 
 **消息模板**
 - 全局模板与通道独立模板，支持变量 `{sender}` `{body}` `{time}` `{device}` `{sim}`
@@ -36,7 +38,7 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 1. 用 **Android Studio Ladybug 或更新版本**打开本目录（需 **JDK 17** + Android SDK 35），首次同步会自动下载 Gradle 8.7
    - 注意：Android Studio 2026 自带 JBR 25，而本项目使用 Kotlin 1.9.24，不兼容 Java 25。请在 **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK** 中选择或下载 **JDK 17**，再同步工程
 2. 手机开启「开发者选项 → USB 调试」，连接后点击 Run 安装到手机；也可直接下载 GitHub Actions / Releases 提供的 APK
-3. 打开 App，授予「接收短信」与「通知」权限；在「设置」页申请忽略电池优化，并在系统设置中允许后台运行/自启动
+3. 打开 App，授予「接收短信」与「通知」权限；在「设置」页申请忽略电池优化，并在系统设置中允许后台运行/自启动；Android 12+ 如提示"闹钟权限"，请允许以保证免打扰后准时补发
 4. 到「通道」页添加至少一个目标，点「发送测试」验证
 5. 到「规则」页确认「转发全部短信」规则已勾选目标通道（或新建过滤规则）
 
@@ -79,31 +81,47 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 ```
 app/src/main/java/com/example/smsrelay/
 ├── SmsRelayApp.kt / MainActivity.kt
-├── receiver/SmsReceiver.kt      # 短信广播接收，识别双卡并入队
-├── worker/ForwardWorker.kt      # 后台执行派发
+├── receiver/
+│   ├── SmsReceiver.kt          # 短信广播接收，识别双卡并持久化到待发队列
+│   ├── PendingAlarmReceiver.kt # 闹钟触发补发
+│   └── BootReceiver.kt         # 开机/时区变化恢复调度
+├── worker/
+│   ├── ForwardWorker.kt        # WorkManager 触发队列消费
+│   ├── PendingQueueDrainer.kt  # 待发队列消费、网络与免打扰判断、日志清理
+│   └── PendingScheduler.kt     # AlarmManager 精确/兼容闹钟调度
 ├── forwarder/
-│   ├── ForwardDispatcher.kt     # 规则匹配 + 限流去重 + 分发 + 日志
-│   ├── MessageForwarders.kt     # 8 种 HTTP 通道 + 模板渲染
-│   ├── SmtpForwarder.kt         # 原生 SMTP 客户端
-│   └── NotificationHelper.kt    # 失败通知渠道
+│   ├── ForwardDispatcher.kt    # 规则匹配 + 去重限流 + 分发 + 日志
+│   ├── MessageForwarders.kt    # 8 种 HTTP 通道 + 模板渲染 + 响应容错
+│   ├── SmtpForwarder.kt        # 原生 SMTP 客户端（PLAIN/LOGIN）
+│   ├── VerificationCodeMasker.kt # 验证码打码
+│   └── NotificationHelper.kt   # 失败通知渠道
 ├── data/
-│   ├── Entities.kt / Daos.kt / SmsRelayDatabase.kt  # Room v2（含 v1→v2 迁移）
-│   ├── Preferences.kt           # 设置、去重窗口、限流、免打扰、白名单
+│   ├── Entities.kt / Daos.kt / SmsRelayDatabase.kt  # Room v3（含 v1→v2→v3 迁移）
+│   ├── Preferences.kt / QuietHours.kt               # 设置、去重、限流、免打扰
 │   ├── SecretBox.kt / TargetStore.kt                # Keystore 加密存取
-│   └── ConfigBackup.kt          # 配置导入导出（脱敏）
+│   └── ConfigBackup.kt         # 配置导入导出（深度脱敏）
 └── ui/                          # 规则 / 通道 / 日志 / 设置 四个页面
+app/src/test/java/               # JUnit 单元测试（脱敏、验证码、免打扰、规则、模板）
 ```
 
 技术栈：Kotlin 1.9 + Jetpack Compose (Material 3) + Room 2.6 + WorkManager 2.9 + OkHttp 4.12，`compileSdk 35` / `minSdk 26`，无后端、无第三方中转。
 
+## 测试与构建
+
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
+
+CI 在每次 push / PR 时都会运行单元测试并编译 Debug APK。
+
 ## 注意事项
 
 - **Google Play 政策**：Play 对 `RECEIVE_SMS` 权限限制严格，面向公众上架可能被拒；个人自用或企业内部分发（sideload / 内部应用市场）不受影响。
-- **国产 Rom 保活**：MIUI / ColorOS / HarmonyOS 等可能拦截后台广播，务必关闭电池优化并允许自启动。双卡手机建议实测广播行为。
-- **验证码短信**：转发验证码到群里存在账号安全风险，建议用「正文正则」或「发件人白名单」只转发需要的短信，或开启「隐藏短信正文」。
-- **免打扰说明**：免打扰时段内 WorkManager 会延迟重试，时段结束后自动补发，且不消耗去重与限流配额；实际恢复时间取决于系统调度。
+- **国产 Rom 保活**：MIUI / ColorOS / HarmonyOS 等可能拦截后台广播与闹钟，务必关闭电池优化并允许自启动、后台运行。双卡手机建议实测广播行为。
+- **验证码短信**：默认会对 4~8 位验证码打码，但转发验证码到群里仍有账号安全风险，建议用「正文正则」或「发件人白名单」只转发需要的短信，或开启「隐藏短信正文」。
+- **免打扰说明**：短信先落库为待发队列，免打扰时段结束后由系统闹钟补发，不消耗去重与限流配额；实际恢复时间取决于系统省电策略。
 
 ## 云端自动编译与发版
 
-- `.github/workflows/build-apk.yml`：推送到 `main`、提 PR 或手动触发时，在 Ubuntu 云端编译 Debug APK，产物 `sms-relay-debug` 保留 30 天
-- `.github/workflows/release.yml`：推送 `v*` 标签（如 `git tag v1.0.0 && git push origin v1.0.0`）时自动创建 GitHub Release 并附上 APK
+- `.github/workflows/build-apk.yml`：推送到 `main`、提 PR 或手动触发时，运行单元测试并在 Ubuntu 云端编译 Debug APK，产物 `sms-relay-debug` 保留 30 天
+- `.github/workflows/release.yml`：推送 `v*` 标签（如 `git tag v1.1.0 && git push origin v1.1.0`）时自动创建 GitHub Release 并附上 APK

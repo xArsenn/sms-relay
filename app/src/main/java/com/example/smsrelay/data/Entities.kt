@@ -85,6 +85,17 @@ data class RuleEntity(
     }
 }
 
+/** 免打扰 / 断网期间暂存的待发短信；数据库是唯一可信队列，进程死亡或重启都不会丢。 */
+@Entity(tableName = "pending")
+data class PendingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sender: String,
+    val body: String,
+    @ColumnInfo(name = "sms_timestamp") val smsTimestamp: Long,
+    @ColumnInfo(name = "sim_label") val simLabel: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "logs")
 data class LogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

@@ -134,6 +134,12 @@ private fun jsonEscape(value: String): String {
     return quoted.substring(1, quoted.length - 1)
 }
 
+/** 部分机器人网关在异常时返回 HTML 或空响应，转成可读错误而不是原始 JSONException */
+private fun parseResponseObject(text: String, platform: String): JSONObject =
+    runCatching { JSONObject(text) }.getOrElse {
+        throw ForwardException("$platform 返回非 JSON 响应: ${text.take(160).ifBlank { "(空响应)" }}")
+    }
+
 object WecomForwarder : MessageForwarder {
     override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
         require(config is WecomConfig)
@@ -143,7 +149,7 @@ object WecomForwarder : MessageForwarder {
             .put("text", JSONObject().put("content", content))
             .toString()
         val response = postJson(config.webhookUrl, json)
-        val o = JSONObject(response)
+        val o = parseResponseObject(response, "企业微信")
         if (o.optInt("errcode", -1) != 0) {
             throw ForwardException("企业微信返回: ${o.optString("errmsg", response)}")
         }
@@ -173,7 +179,7 @@ object DingtalkForwarder : MessageForwarder {
             .put("text", JSONObject().put("content", truncateUtf8(payload.formatted(), 15000)))
             .toString()
         val response = postJson(url, json)
-        val o = JSONObject(response)
+        val o = parseResponseObject(response, "钉钉")
         if (o.optInt("errcode", -1) != 0) {
             throw ForwardException("钉钉返回: ${o.optString("errmsg", response)}")
         }
@@ -202,7 +208,7 @@ object FeishuForwarder : MessageForwarder {
             .put("content", JSONObject().put("text", truncateUtf8(payload.formatted(), 15000)))
             .toString()
         val response = postJson(config.webhookUrl, json, headers)
-        val o = JSONObject(response)
+        val o = parseResponseObject(response, "飞书")
         if (o.optInt("code", -1) != 0 && o.optString("status") != "success") {
             throw ForwardException("飞书返回: ${o.optString("msg", response)}")
         }
@@ -266,7 +272,7 @@ object TelegramForwarder : MessageForwarder {
             .put("text", truncateUtf8(payload.formatted(), 4000))
             .toString()
         val response = postJson(url, json)
-        val o = JSONObject(response)
+        val o = parseResponseObject(response, "Telegram")
         if (!o.optBoolean("ok", false)) {
             throw ForwardException("Telegram 返回: ${o.optString("description", response)}")
         }
@@ -279,7 +285,7 @@ object ServerchanForwarder : MessageForwarder {
         val url = "https://sctapi.ftqq.com/${config.sendKey.trim()}.send"
         val title = "短信转发 · ${payload.deviceLabel} · ${payload.sender}"
         val response = postForm(url, mapOf("title" to title, "desp" to payload.formatted()))
-        val o = JSONObject(response)
+        val o = parseResponseObject(response, "Server 酱")
         if (o.optInt("code", -1) != 0) {
             throw ForwardException("Server 酱返回: ${o.optString("message", response)}")
         }
@@ -296,7 +302,7 @@ object PushplusForwarder : MessageForwarder {
             .apply { if (config.topic.isNotBlank()) put("topic", config.topic.trim()) }
             .toString()
         val response = postJson("https://www.pushplus.plus/send", json)
-        val o = JSONObject(response)
+        val o = parseResponseObject(response, "PushPlus")
         if (o.optInt("code", -1) != 200) {
             throw ForwardException("PushPlus 返回: ${o.optString("msg", response)}")
         }

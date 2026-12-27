@@ -4,6 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.nio.charset.StandardCharsets
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -12,6 +13,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** 使用 Android Keystore 中的 AES-256-GCM 密钥加密通道配置（密码、机器人密钥等）。 */
 class SecretBox {
+    class DecryptException(message: String) : GeneralSecurityException(message)
+
     private val alias = "sms_relay_config_key"
 
     private fun key(): SecretKey {
@@ -37,21 +40,27 @@ class SecretBox {
         return PREFIX + Base64.encodeToString(payload, Base64.NO_WRAP)
     }
 
-    /** 兼容旧版本未加密的明文配置。 */
+    /** 兼容旧版本未加密的明文配置；密钥失效时抛出 DecryptException 而非让应用崩溃。 */
     fun decrypt(stored: String): String {
         if (!stored.startsWith(PREFIX)) return stored
-        val raw = Base64.decode(stored.substring(PREFIX.length), Base64.NO_WRAP)
-        if (raw.size <= GCM_IV_LENGTH) return stored
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            key(),
-            GCMParameterSpec(GCM_TAG_BITS, raw, 0, GCM_IV_LENGTH)
-        )
-        return String(
-            cipher.doFinal(raw, GCM_IV_LENGTH, raw.size - GCM_IV_LENGTH),
-            StandardCharsets.UTF_8
-        )
+        val raw = runCatching {
+            Base64.decode(stored.substring(PREFIX.length), Base64.NO_WRAP)
+        }.getOrElse { throw DecryptException("通道配置编码损坏") }
+        if (raw.size <= GCM_IV_LENGTH) throw DecryptException("通道配置数据不完整")
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                key(),
+                GCMParameterSpec(GCM_TAG_BITS, raw, 0, GCM_IV_LENGTH)
+            )
+            String(
+                cipher.doFinal(raw, GCM_IV_LENGTH, raw.size - GCM_IV_LENGTH),
+                StandardCharsets.UTF_8
+            )
+        } catch (e: GeneralSecurityException) {
+            throw DecryptException("本机加密密钥已变化，无法读取该通道密钥，请重新编辑并保存")
+        }
     }
 
     companion object {

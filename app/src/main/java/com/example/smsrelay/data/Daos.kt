@@ -51,4 +51,25 @@ interface LogDao {
 
     @Query("DELETE FROM logs")
     suspend fun clear()
+
+    @Query("DELETE FROM logs WHERE timestamp < :before")
+    suspend fun deleteOlderThan(before: Long)
+
+    @Query("DELETE FROM logs WHERE id NOT IN (SELECT id FROM logs ORDER BY timestamp DESC LIMIT :keep)")
+    suspend fun keepLatest(keep: Int)
+}
+
+@Dao
+interface PendingDao {
+    @Query("SELECT * FROM pending ORDER BY created_at ASC LIMIT 200")
+    suspend fun getAll(): List<PendingEntity>
+
+    @Insert
+    suspend fun insert(item: PendingEntity): Long
+
+    @Delete
+    suspend fun delete(item: PendingEntity)
+
+    @Query("SELECT COUNT(*) FROM pending")
+    suspend fun count(): Int
 }

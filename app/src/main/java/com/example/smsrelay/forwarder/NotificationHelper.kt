@@ -42,7 +42,7 @@ object NotificationHelper {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
         val pendingIntent = PendingIntent.getActivity(context, 0, intent, flags)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setSmallIcon(com.example.smsrelay.R.drawable.ic_stat_notify)
             .setContentTitle("短信转发失败：$targetName")
             .setContentText("发件人 $sender · ${error.take(120)}")
             .setStyle(NotificationCompat.BigTextStyle().bigText("发件人：$sender\n失败原因：$error"))

@@ -8,13 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [RuleEntity::class, TargetEntity::class, LogEntity::class],
-    version = 2,
+    entities = [RuleEntity::class, TargetEntity::class, PendingEntity::class, LogEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class SmsRelayDatabase : RoomDatabase() {
     abstract fun ruleDao(): RuleDao
     abstract fun targetDao(): TargetDao
+    abstract fun pendingDao(): PendingDao
     abstract fun logDao(): LogDao
 
     companion object {
@@ -32,6 +33,20 @@ abstract class SmsRelayDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pending` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`sender` TEXT NOT NULL, " +
+                        "`body` TEXT NOT NULL, " +
+                        "`sms_timestamp` INTEGER NOT NULL, " +
+                        "`sim_label` TEXT NOT NULL DEFAULT '', " +
+                        "`created_at` INTEGER NOT NULL)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: SmsRelayDatabase? = null
 
@@ -40,7 +55,7 @@ abstract class SmsRelayDatabase : RoomDatabase() {
                 context.applicationContext,
                 SmsRelayDatabase::class.java,
                 "sms_relay.db"
-            ).addMigrations(MIGRATION_1_2)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         db.execSQL(

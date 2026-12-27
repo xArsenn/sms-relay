@@ -1,6 +1,7 @@
 package com.example.smsrelay.ui
 
 import android.content.Context
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,7 @@ import com.example.smsrelay.data.SmsRelayDatabase
 import com.example.smsrelay.data.TargetEntity
 import com.example.smsrelay.data.TargetStore
 import com.example.smsrelay.forwarder.ForwardDispatcher
+import com.example.smsrelay.worker.PendingQueueDrainer
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -19,12 +21,15 @@ import kotlinx.coroutines.launch
 class MainViewModel(private val db: SmsRelayDatabase, private val context: Context) : ViewModel() {
     val preferences = Preferences(context)
     private val store = TargetStore(context)
+    val settingsVersion = mutableIntStateOf(0)
 
     val rules = db.ruleDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val targets = store.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val logs = db.logDao().observeRecent(200)
+    val decryptError = store.decryptError
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val logs = db.logDao().observeRecent(500)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun saveRule(rule: RuleEntity) = viewModelScope.launch { db.ruleDao().upsert(rule) }
@@ -32,6 +37,8 @@ class MainViewModel(private val db: SmsRelayDatabase, private val context: Conte
     fun saveTarget(target: TargetEntity) = viewModelScope.launch { store.upsert(target) }
     fun deleteTarget(target: TargetEntity) = viewModelScope.launch { store.delete(target) }
     fun clearLogs() = viewModelScope.launch { db.logDao().clear() }
+
+    fun retryPending() = viewModelScope.launch { PendingQueueDrainer(context).drain() }
 
     fun sendTest(target: TargetEntity, onResult: (String?) -> Unit) = viewModelScope.launch {
         val error = runCatching { ForwardDispatcher(context).sendTest(target) }
@@ -50,6 +57,7 @@ class MainViewModel(private val db: SmsRelayDatabase, private val context: Conte
     fun importConfig(json: String, onResult: (String?) -> Unit) = viewModelScope.launch {
         val message = runCatching { ConfigBackup.importJson(json, db, store, preferences) }
             .getOrElse { "导入失败：${it.message}" }
+        settingsVersion.intValue++
         onResult(message)
     }
 

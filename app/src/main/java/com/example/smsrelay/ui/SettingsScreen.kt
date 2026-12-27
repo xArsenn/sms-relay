@@ -51,6 +51,9 @@ fun SettingsScreen(
     var messageTemplate by remember { mutableStateOf(preferences.messageTemplate) }
     var whitelistEnabled by remember { mutableStateOf(preferences.whitelistEnabled) }
     var whitelistText by remember { mutableStateOf(preferences.whitelistText) }
+    var maskCode by remember { mutableStateOf(preferences.maskVerificationCode) }
+    var logRetentionDays by remember { mutableStateOf(preferences.logRetentionDays.toString()) }
+    var storeBodyInLogs by remember { mutableStateOf(preferences.storeBodyInLogs) }
     var importText by remember { mutableStateOf("") }
     var showImport by remember { mutableStateOf(false) }
 
@@ -173,6 +176,27 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                Spacer(Modifier.height(10.dp))
+                SwitchRow("验证码自动打码", "将短信中的 4~8 位验证码替换为 *，防止验证码泄露到群里", maskCode) { checked ->
+                    maskCode = checked
+                    preferences.maskVerificationCode = checked
+                }
+                Spacer(Modifier.height(10.dp))
+                SwitchRow("日志不保存正文", "关闭后日志只保留发件人与摘要，重发功能不可用", storeBodyInLogs.not()) { hide ->
+                    storeBodyInLogs = !hide
+                    preferences.storeBodyInLogs = !hide
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = logRetentionDays,
+                    onValueChange = {
+                        logRetentionDays = it
+                        it.toIntOrNull()?.let { n -> preferences.logRetentionDays = n.coerceAtLeast(0) }
+                    },
+                    label = { Text("日志保留天数（0 = 不自动清理，上限 500 条）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
@@ -181,7 +205,7 @@ fun SettingsScreen(
                 Text("配置备份", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "导出的 JSON 会自动脱敏所有密码与密钥；导入同名通道时会保留本机原有密钥。",
+                    "导出的 JSON 会脱敏密码、机器人密钥、Webhook URL 中的 key/token 参数及认证请求头；导入同名通道时会保留本机原有密钥。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

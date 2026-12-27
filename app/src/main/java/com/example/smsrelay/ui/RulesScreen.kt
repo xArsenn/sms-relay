@@ -1,5 +1,7 @@
 package com.example.smsrelay.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -165,7 +167,7 @@ private fun RuleEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "新建规则" else "编辑规则") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
                     label = { Text("规则名称") }, singleLine = true, modifier = Modifier.fillMaxWidth()

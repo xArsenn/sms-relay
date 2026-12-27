@@ -51,6 +51,7 @@ import com.example.smsrelay.data.WecomConfig
 @Composable
 fun TargetsScreen(
     targets: List<TargetEntity>,
+    decryptError: Boolean = false,
     onSave: (TargetEntity) -> Unit,
     onDelete: (TargetEntity) -> Unit,
     onTest: (TargetEntity) -> Unit
@@ -71,6 +72,22 @@ fun TargetsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (decryptError) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("部分通道密钥无法解密", style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "本机加密密钥已变化（常见于换机恢复或系统重置）。请点击对应通道的「编辑」，重新填入密码或机器人密钥并保存。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
             items(targets, key = { it.id }) { target ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {

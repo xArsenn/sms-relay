@@ -12,15 +12,18 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.Socket
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-/** 原生 SMTP 实现，避免引入 JavaMail 在 Android 上的兼容问题 */
+/** 原生 SMTP 实现，支持 SSL / STARTTLS 与 AUTH PLAIN / LOGIN 自动协商 */
 object SmtpForwarder : MessageForwarder {
     override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
         require(config is EmailConfig)
         withContext(Dispatchers.IO) { sendBlocking(config, payload) }
     }
+
+    private const val TIMEOUT_MS = 20_000
 
     private fun b64(text: String): String =
         Base64.encodeToString(text.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
@@ -45,7 +48,7 @@ object SmtpForwarder : MessageForwarder {
                 Socket(config.smtpHost, config.smtpPort)
             }
             socket = connected
-            connected.soTimeout = 20_000
+            connected.soTimeout = TIMEOUT_MS
             reader = BufferedReader(InputStreamReader(connected.getInputStream(), StandardCharsets.UTF_8))
             writer = BufferedWriter(OutputStreamWriter(connected.getOutputStream(), StandardCharsets.UTF_8))
 
@@ -73,24 +76,39 @@ object SmtpForwarder : MessageForwarder {
             }
 
             requireCode(readResponse(), "220")
-            requireCode(command("EHLO android.local"), "250")
+            var ehlo = command("EHLO android.local")
+            requireCode(ehlo, "250")
 
             if (config.security == "STARTTLS") {
                 requireCode(command("STARTTLS"), "220")
                 val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(
                     socket, config.smtpHost, config.smtpPort, true
                 ) as SSLSocket
+                ssl.soTimeout = TIMEOUT_MS
                 ssl.startHandshake()
                 socket = ssl
                 reader = BufferedReader(InputStreamReader(ssl.getInputStream(), StandardCharsets.UTF_8))
                 writer = BufferedWriter(OutputStreamWriter(ssl.getOutputStream(), StandardCharsets.UTF_8))
-                requireCode(command("EHLO android.local"), "250")
+                ehlo = command("EHLO android.local")
+                requireCode(ehlo, "250")
             }
 
+            val authCaps = ehlo.lines()
+                .firstOrNull { it.uppercase(Locale.ROOT).contains("AUTH ") }
+                .orEmpty()
+                .uppercase(Locale.ROOT)
+            val supportsPlain = "PLAIN" in authCaps
+            val supportsLogin = "LOGIN" in authCaps
+
             if (config.username.isNotBlank()) {
-                requireCode(command("AUTH LOGIN"), "334")
-                requireCode(command(b64(config.username)), "334")
-                requireCode(command(b64(config.password)), "235")
+                authenticate(
+                    username = config.username,
+                    password = config.password,
+                    supportsPlain = supportsPlain,
+                    supportsLogin = supportsLogin,
+                    command = ::command,
+                    requireCode = ::requireCode
+                )
             }
 
             requireCode(command("MAIL FROM:<$from>"), "250")
@@ -125,5 +143,35 @@ object SmtpForwarder : MessageForwarder {
             runCatching { reader?.close() }
             runCatching { socket?.close() }
         }
+    }
+
+    private fun authenticate(
+        username: String,
+        password: String,
+        supportsPlain: Boolean,
+        supportsLogin: Boolean,
+        command: (String) -> String,
+        requireCode: (String, String) -> Unit
+    ) {
+        val tryPlain = supportsPlain || (!supportsPlain && !supportsLogin)
+        val tryLogin = supportsLogin || (!supportsPlain && !supportsLogin)
+        val errors = mutableListOf<String>()
+        if (tryPlain) {
+            val resp = command("AUTH PLAIN ${b64("\u0000$username\u0000$password")}")
+            if (resp.startsWith("235")) return
+            errors += "AUTH PLAIN: ${resp.take(120)}"
+            if (resp.startsWith("504") || resp.startsWith("502")) {
+                // 服务器不认 PLAIN，继续尝试 LOGIN
+            } else {
+                throw ForwardException("SMTP 认证失败: ${resp.take(200)}")
+            }
+        }
+        if (tryLogin) {
+            requireCode(command("AUTH LOGIN"), "334")
+            requireCode(command(b64(username)), "334")
+            requireCode(command(b64(password)), "235")
+            return
+        }
+        throw ForwardException("SMTP 不支持 AUTH PLAIN / LOGIN：${errors.joinToString("; ")}")
     }
 }

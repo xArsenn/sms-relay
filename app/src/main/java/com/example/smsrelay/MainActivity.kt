@@ -32,6 +32,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,6 +141,7 @@ class MainActivity : ComponentActivity() {
                             )
                             1 -> TargetsScreen(
                                 targets = vm.targets.value,
+                                decryptError = vm.decryptError.value,
                                 onSave = vm::saveTarget,
                                 onDelete = vm::deleteTarget,
                                 onTest = { target ->
@@ -151,20 +153,26 @@ class MainActivity : ComponentActivity() {
                             2 -> LogsScreen(
                                 logs = vm.logs.value,
                                 onClear = vm::clearLogs,
+                                onRetryPending = {
+                                    vm.retryPending()
+                                    toast("已尝试补发待发队列")
+                                },
                                 onResend = { log ->
                                     vm.resend(log) { error ->
                                         toast(if (error == null) "已重发" else "重发失败：$error")
                                     }
                                 }
                             )
-                            3 -> SettingsScreen(
-                                preferences = vm.preferences,
-                                smsPermissionGranted = smsGranted,
-                                onRequestSmsPermission = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
-                                onRequestBatteryOptimization = ::requestBatteryOptimization,
-                                onExportConfig = { exportConfigText(vm.exportConfig()) },
-                                onImportConfig = { json -> vm.importConfig(json) { msg -> toast(msg ?: "导入完成") } }
-                            )
+                            3 -> key(vm.settingsVersion.intValue) {
+                                SettingsScreen(
+                                    preferences = vm.preferences,
+                                    smsPermissionGranted = smsGranted,
+                                    onRequestSmsPermission = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
+                                    onRequestBatteryOptimization = ::requestBatteryOptimization,
+                                    onExportConfig = { exportConfigText(vm.exportConfig()) },
+                                    onImportConfig = { json -> vm.importConfig(json) { msg -> toast(msg ?: "导入完成") } }
+                                )
+                            }
                         }
                     }
                 }

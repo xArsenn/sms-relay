@@ -5,8 +5,6 @@ import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
-import java.util.Calendar
-import java.util.Locale
 
 class Preferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("sms_relay_prefs", Context.MODE_PRIVATE)
@@ -69,6 +67,21 @@ class Preferences(context: Context) {
         get() = prefs.getString("whitelist_text", "") ?: ""
         set(value) = prefs.edit().putString("whitelist_text", value).apply()
 
+    /** 验证码自动打码，避免验证码被转发到群里造成账号风险 */
+    var maskVerificationCode: Boolean
+        get() = prefs.getBoolean("mask_code", true)
+        set(value) = prefs.edit().putBoolean("mask_code", value).apply()
+
+    /** 日志保留天数，0 表示不自动清理 */
+    var logRetentionDays: Int
+        get() = prefs.getInt("log_retention_days", 30)
+        set(value) = prefs.edit().putInt("log_retention_days", value).apply()
+
+    /** 关闭后日志只保留摘要，不将短信正文写入数据库 */
+    var storeBodyInLogs: Boolean
+        get() = prefs.getBoolean("store_body_in_logs", true)
+        set(value) = prefs.edit().putBoolean("store_body_in_logs", value).apply()
+
     fun whitelistEntries(): List<String> = whitelistText
         .split("\n", ",", "，", ";", "；")
         .map { it.trim() }.filter { it.isNotEmpty() }
@@ -80,28 +93,34 @@ class Preferences(context: Context) {
         return entries.any { sender.contains(it, ignoreCase = true) }
     }
 
-    fun isQuietNow(now: Long = System.currentTimeMillis()): Boolean {
-        if (!quietEnabled) return false
-        val cal = Calendar.getInstance(Locale.CHINA).apply { timeInMillis = now }
-        val current = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        val start = parseTime(quietStart) ?: return false
-        val end = parseTime(quietEnd) ?: return false
-        return if (start <= end) current in start until end else current >= start || current < end
+    fun isQuietNow(now: Long = System.currentTimeMillis()): Boolean =
+        QuietHours.isQuiet(now, quietStart, quietEnd, quietEnabled)
+
+    /** 免打扰结束的下一个时刻（毫秒），用于安排定时补发；未开启免打扰时返回 0 */
+    fun quietEndMillis(now: Long = System.currentTimeMillis()): Long =
+        if (!quietEnabled) 0L else QuietHours.nextEndMillis(now, quietStart, quietEnd)
+
+    /** 只读判断是否重复，不消耗去重窗口或限流配额 */
+    fun isDuplicate(sender: String, body: String, now: Long): Boolean {
+        val windowMs = dedupSeconds.coerceAtLeast(1) * 1000L
+        val key = dedupKey(sender, body)
+        return readKeyTimePairs("dedup_recent_json")
+            .filter { now - it.second < windowMs }
+            .any { it.first == key }
     }
 
-    /** 滑动时间窗口去重，解决「只记最后一条」在两条短信交替到达时失效的问题 */
-    fun shouldForward(sender: String, body: String, now: Long): Boolean {
+    /** 确认可以转发后写入去重窗口 */
+    fun recordDedup(sender: String, body: String, now: Long) {
         val windowMs = dedupSeconds.coerceAtLeast(1) * 1000L
         val maxItems = dedupHistory.coerceAtLeast(1)
-        val key = hash("$sender|$body")
+        val key = dedupKey(sender, body)
         val entries = readKeyTimePairs("dedup_recent_json")
             .filter { now - it.second < windowMs }
             .toMutableList()
-        if (entries.any { it.first == key }) return false
+        if (entries.any { it.first == key }) return
         entries.add(key to now)
         while (entries.size > maxItems) entries.removeAt(0)
         writeKeyTimePairs("dedup_recent_json", entries)
-        return true
     }
 
     /** 每小时转发条数上限，返回 false 表示应暂停转发 */
@@ -118,8 +137,9 @@ class Preferences(context: Context) {
         return true
     }
 
-    /** 根据广播中的 subscriptionId 映射为「卡 1 / 卡 2」，无需 READ_PHONE_STATE 权限 */
-    fun simLabelFor(subId: Int): String {
+    /** 优先使用广播中的真实卡槽号，其次按 subId 出现顺序推断「卡 1 / 卡 2」 */
+    fun simLabelFor(subId: Int, slotIndex: Int = -1): String {
+        if (slotIndex in 0..9) return "卡 ${slotIndex + 1}"
         if (subId < 0) return ""
         val arr = runCatching { JSONArray(prefs.getString("known_subs_json", "[]") ?: "[]") }
             .getOrDefault(JSONArray())
@@ -146,6 +166,9 @@ class Preferences(context: Context) {
         put("messageTemplate", messageTemplate)
         put("whitelistEnabled", whitelistEnabled)
         put("whitelistText", whitelistText)
+        put("maskVerificationCode", maskVerificationCode)
+        put("logRetentionDays", logRetentionDays)
+        put("storeBodyInLogs", storeBodyInLogs)
     }
 
     fun importPrefs(o: JSONObject) {
@@ -162,6 +185,9 @@ class Preferences(context: Context) {
         if (o.has("messageTemplate")) messageTemplate = o.optString("messageTemplate", DEFAULT_TEMPLATE)
         if (o.has("whitelistEnabled")) whitelistEnabled = o.optBoolean("whitelistEnabled", false)
         if (o.has("whitelistText")) whitelistText = o.optString("whitelistText", "")
+        if (o.has("maskVerificationCode")) maskVerificationCode = o.optBoolean("maskVerificationCode", true)
+        if (o.has("logRetentionDays")) logRetentionDays = o.optInt("logRetentionDays", 30)
+        if (o.has("storeBodyInLogs")) storeBodyInLogs = o.optBoolean("storeBodyInLogs", true)
     }
 
     private fun readKeyTimePairs(key: String): List<Pair<String, Long>> = runCatching {
@@ -178,18 +204,11 @@ class Preferences(context: Context) {
         prefs.edit().putString(key, arr.toString()).apply()
     }
 
+    private fun dedupKey(sender: String, body: String): String = hash("$sender|$body")
+
     private fun hash(text: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }.take(32)
-    }
-
-    private fun parseTime(value: String): Int? {
-        val parts = value.split(":")
-        if (parts.size != 2) return null
-        val h = parts[0].trim().toIntOrNull() ?: return null
-        val m = parts[1].trim().toIntOrNull() ?: return null
-        if (h !in 0..23 || m !in 0..59) return null
-        return h * 60 + m
     }
 
     companion object {

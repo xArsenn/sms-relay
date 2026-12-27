@@ -2,6 +2,7 @@ package com.example.smsrelay.forwarder
 
 import android.content.Context
 import com.example.smsrelay.data.LogEntity
+import com.example.smsrelay.data.PendingEntity
 import com.example.smsrelay.data.Preferences
 import com.example.smsrelay.data.SmsRelayDatabase
 import com.example.smsrelay.data.TargetConfig
@@ -29,7 +30,7 @@ class ForwardDispatcher(context: Context) {
         else -> null
     }
 
-    /** 返回 true 表示因免打扰暂缓，调用方应让 WorkManager 重试；false 表示本次已处理完毕 */
+    /** 返回 true 表示因免打扰暂缓，调用方应保留待发队列；false 表示本次已处理完毕 */
     suspend fun dispatch(sender: String, body: String, timestamp: Long, simLabel: String = ""): Boolean {
         if (!prefs.masterEnabled) return false
         if (!prefs.isSenderAllowed(sender)) return false
@@ -50,11 +51,15 @@ class ForwardDispatcher(context: Context) {
 
         val now = System.currentTimeMillis()
         if (prefs.isQuietNow(now)) return true
-        if (!prefs.shouldForward(sender, body, now)) return false
+        // 先只读查重、再判断限流，最后才写入去重窗口，避免限流丢弃时误消耗去重条目
+        if (prefs.isDuplicate(sender, body, now)) return false
         if (!prefs.checkHourlyLimit(now)) return false
+        prefs.recordDedup(sender, body, now)
 
-        val visibleBody = if (prefs.includeBody) body else "（已隐藏正文，仅转发发件人与时间）"
-        val preview = if (prefs.includeBody) body.take(60) else "（已隐藏）"
+        val safeBody = if (prefs.maskVerificationCode) VerificationCodeMasker.mask(body) else body
+        val visibleBody = if (prefs.includeBody) safeBody else "（已隐藏正文，仅转发发件人与时间）"
+        val preview = if (prefs.includeBody) visibleBody.take(60) else "（已隐藏）"
+        val logBody = if (prefs.storeBodyInLogs) safeBody else ""
         val payload = ForwardPayload(
             sender = sender,
             body = visibleBody,
@@ -71,7 +76,8 @@ class ForwardDispatcher(context: Context) {
                 sender = sender,
                 preview = preview,
                 smsTimestamp = timestamp,
-                simLabel = simLabel
+                simLabel = simLabel,
+                logBody = logBody
             )
         }
         return false
@@ -91,6 +97,7 @@ class ForwardDispatcher(context: Context) {
 
     /** 从历史日志手动重发，不改变原失败记录 */
     suspend fun resend(log: LogEntity): String? {
+        if (log.body.isBlank()) return "该日志未保存正文，无法重发"
         val target = store.getById(log.targetId) ?: return "原通道已删除，无法重发"
         val payload = ForwardPayload(
             sender = log.sender,
@@ -106,8 +113,32 @@ class ForwardDispatcher(context: Context) {
             sender = log.sender,
             preview = log.bodyPreview,
             smsTimestamp = log.smsTimestamp,
-            simLabel = log.simLabel
+            simLabel = log.simLabel,
+            logBody = if (prefs.storeBodyInLogs) log.body else ""
         )
+    }
+
+    /** 记录派发阶段的异常（如数据库/加密错误），避免静默吞掉 */
+    suspend fun logException(item: PendingEntity, throwable: Throwable?) {
+        val message = throwable?.message ?: throwable?.javaClass?.simpleName ?: "未知错误"
+        val safeBody = if (prefs.maskVerificationCode) VerificationCodeMasker.mask(item.body) else item.body
+        db.logDao().insert(
+            LogEntity(
+                timestamp = System.currentTimeMillis(),
+                sender = item.sender,
+                bodyPreview = safeBody.take(60),
+                targetName = "转发流程",
+                targetType = "SYSTEM",
+                success = false,
+                error = "派发异常：$message",
+                body = if (prefs.storeBodyInLogs) safeBody else "",
+                smsTimestamp = item.smsTimestamp,
+                simLabel = item.simLabel
+            )
+        )
+        if (prefs.notifyOnFailure) {
+            NotificationHelper.notifyFailure(appContext, "转发流程", item.sender, message)
+        }
     }
 
     private suspend fun sendTo(
@@ -116,13 +147,14 @@ class ForwardDispatcher(context: Context) {
         sender: String,
         preview: String,
         smsTimestamp: Long,
-        simLabel: String
+        simLabel: String,
+        logBody: String? = null
     ): String? {
         val config = TargetConfig.fromJson(target.type, target.configJson)
         val forwarder = forwarderFor(target.type)
         val error = when {
             forwarder == null -> "未知通道类型: ${target.type}"
-            config == null -> "通道配置解析失败"
+            config == null -> "通道配置解析失败（密钥失效请重新编辑该通道）"
             else -> runCatching { forwarder.send(config, payload) }.exceptionOrNull()?.message
         }
         db.logDao().insert(
@@ -135,13 +167,13 @@ class ForwardDispatcher(context: Context) {
                 success = error == null,
                 error = error.orEmpty(),
                 targetId = target.id,
-                body = payload.body,
+                body = logBody ?: payload.body,
                 smsTimestamp = smsTimestamp,
                 simLabel = simLabel
             )
         )
         if (error != null && prefs.notifyOnFailure) {
-            NotificationHelper.notifyFailure(appContext, target.name, sender, error.orEmpty())
+            NotificationHelper.notifyFailure(appContext, target.name, sender, error)
         }
         return error
     }

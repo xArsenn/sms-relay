@@ -13,14 +13,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,29 +30,42 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LogsScreen(
     logs: List<LogEntity>,
     onClear: () -> Unit,
+    onRetryPending: () -> Unit,
     onResend: (LogEntity) -> Unit
 ) {
     var confirmClear by remember { mutableStateOf(false) }
+    var filter by remember { mutableIntStateOf(0) } // 0 全部 / 1 成功 / 2 失败
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("转发日志") },
-                actions = { TextButton(onClick = { confirmClear = true }) { Text("清空") } }
-            )
+    val visible = when (filter) {
+        1 -> logs.filter { it.success }
+        2 -> logs.filter { !it.success }
+        else -> logs
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Text("转发日志", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onRetryPending) { Text("补发待发") }
+            TextButton(onClick = { confirmClear = true }) { Text("清空") }
         }
-    ) { padding ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
+            listOf("全部", "成功", "失败").forEachIndexed { index, label ->
+                FilterChip(selected = filter == index, onClick = { filter = index }, label = { Text(label) })
+            }
+        }
         LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize(),
+            modifier = Modifier.padding(top = 8.dp).fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(logs, key = { it.id }) { log ->
+            items(visible, key = { it.id }) { log ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp)) {
                         Row {
@@ -91,10 +103,10 @@ fun LogsScreen(
                     }
                 }
             }
-            if (logs.isEmpty()) {
+            if (visible.isEmpty()) {
                 item {
                     Text(
-                        "暂无转发记录。收到短信或点击「发送测试」后会出现在这里。",
+                        "暂无符合条件的转发记录。收到短信或点击「发送测试」后会出现在这里。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

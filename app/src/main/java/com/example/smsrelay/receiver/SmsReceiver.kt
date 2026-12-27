@@ -6,13 +6,13 @@ import android.content.Intent
 import android.provider.Telephony
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
-import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.smsrelay.data.Preferences
 import com.example.smsrelay.worker.ForwardWorker
+import com.example.smsrelay.worker.PendingQueueDrainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,29 +29,28 @@ class SmsReceiver : BroadcastReceiver() {
         if (body.isBlank()) return
         val timestamp = messages.first().timestampMillis.let { if (it > 0) it else System.currentTimeMillis() }
         val subId = intent.getIntExtra("subscription", -1)
+        val slotIndex = intent.getIntExtra("android.telephony.extra.SLOT_INDEX", -1)
+            .takeIf { it >= 0 } ?: intent.getIntExtra("slot", -1)
 
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val prefs = Preferences(context)
+                val appContext = context.applicationContext
+                val prefs = Preferences(appContext)
                 if (!prefs.masterEnabled) return@launch
 
-                val input = Data.Builder()
-                    .putString(ForwardWorker.KEY_SENDER, sender)
-                    .putString(ForwardWorker.KEY_BODY, body.take(4000))
-                    .putLong(ForwardWorker.KEY_TIMESTAMP, timestamp)
-                    .putString(ForwardWorker.KEY_SIM, prefs.simLabelFor(subId))
-                    .build()
+                // 先落库，保证进程被杀 / 断网 / 免打扰时短信不丢
+                val drainer = PendingQueueDrainer(appContext)
+                drainer.enqueue(sender, body.take(4000), timestamp, prefs.simLabelFor(subId, slotIndex))
 
                 val networkType = if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
                 val request = OneTimeWorkRequestBuilder<ForwardWorker>()
-                    .setInputData(input)
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType).build())
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                     .build()
 
                 val safeSender = sender.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(24)
-                WorkManager.getInstance(context).enqueueUniqueWork(
+                WorkManager.getInstance(appContext).enqueueUniqueWork(
                     "sms_${safeSender}_${timestamp}",
                     ExistingWorkPolicy.KEEP,
                     request
