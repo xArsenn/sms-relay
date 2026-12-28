@@ -37,7 +37,11 @@ jobs:
       - name: Prepare release keystore
         if: env.SMSRELAY_KEYSTORE_BASE64 != ''
         run: |
-          echo "$SMSRELAY_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/smsrelay-release.jks"
+          printf '%s' "$SMSRELAY_KEYSTORE_BASE64" \
+            | sed 's/^\xEF\xBB\xBF//; s/^SMSRELAY_KEYSTORE_BASE64=//' \
+            | tr -d ' \t\r\n' \
+            | base64 -d > "$RUNNER_TEMP/smsrelay-release.jks"
+          test -s "$RUNNER_TEMP/smsrelay-release.jks"
           echo "SMSRELAY_KEYSTORE_PATH=$RUNNER_TEMP/smsrelay-release.jks" >> "$GITHUB_ENV"
 
       - name: Build Signed Release APK
