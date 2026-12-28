@@ -7,10 +7,12 @@ import com.github.xarsenn.smsrelay.data.FeishuConfig
 import com.github.xarsenn.smsrelay.data.GenericConfig
 import com.github.xarsenn.smsrelay.data.NtfyConfig
 import com.github.xarsenn.smsrelay.data.Preferences
+import com.github.xarsenn.smsrelay.data.PushDeerConfig
 import com.github.xarsenn.smsrelay.data.PushplusConfig
 import com.github.xarsenn.smsrelay.data.ServerchanConfig
 import com.github.xarsenn.smsrelay.data.TargetConfig
 import com.github.xarsenn.smsrelay.data.TelegramConfig
+import com.github.xarsenn.smsrelay.data.WecomAppConfig
 import com.github.xarsenn.smsrelay.data.WecomConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,8 +44,9 @@ data class ForwardPayload(
         get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(timestamp))
 
     /** 按模板一次性替换变量，避免正文里包含占位符时被二次替换 */
-    fun formatted(): String {
-        val tpl = template.ifBlank { Preferences.DEFAULT_TEMPLATE }
+    fun formatted(): String = render(template.ifBlank { Preferences.DEFAULT_TEMPLATE })
+
+    fun render(tpl: String): String {
         val vars = mapOf(
             "{sender}" to sender,
             "{body}" to body,
@@ -115,6 +118,19 @@ private suspend fun postForm(url: String, params: Map<String, String>): String =
         }
     }
 
+private suspend fun getText(url: String, extraHeaders: Map<String, String> = emptyMap()): String =
+    withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(url).get()
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+        Http.client.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw ForwardException("HTTP ${response.code}: ${text.take(200)}", isRetryableStatus(response.code))
+            }
+            text
+        }
+    }
+
 private fun isRetryableStatus(code: Int): Boolean = code >= 500 || code == 429 || code == 408
 
 /** 按 UTF-8 字节数截断，避免超出企业微信/钉钉的正文长度限制 */
@@ -157,6 +173,66 @@ object WecomForwarder : MessageForwarder {
             throw ForwardException("企业微信返回: ${o.optString("errmsg", response)}")
         }
     }
+}
+
+/** 企业微信应用消息：先获取 access_token（内存缓存），再调用 message/send */
+object WecomAppForwarder : MessageForwarder {
+    private const val API = "https://qyapi.weixin.qq.com/cgi-bin"
+    private var cachedCorpId = ""
+    private var cachedSecret = ""
+    private var cachedToken = ""
+    private var cachedExpiresAt = 0L
+
+    private suspend fun accessToken(corpId: String, secret: String): String {
+        val now = System.currentTimeMillis()
+        synchronized(this) {
+            if (corpId == cachedCorpId && secret == cachedSecret && now < cachedExpiresAt && cachedToken.isNotBlank()) {
+                return cachedToken
+            }
+        }
+        val url = "$API/gettoken?corpid=${encode(corpId)}&corpsecret=${encode(secret)}"
+        val o = parseResponseObject(getText(url), "企业微信应用")
+        val token = o.optString("access_token")
+        if (o.optInt("errcode", -1) != 0 || token.isBlank()) {
+            throw ForwardException("企业微信获取 token 失败: ${o.optString("errmsg", "未知错误")}")
+        }
+        synchronized(this) {
+            cachedCorpId = corpId
+            cachedSecret = secret
+            cachedToken = token
+            cachedExpiresAt = now + (o.optLong("expires_in", 7200) - 120).coerceAtLeast(60) * 1000L
+        }
+        return token
+    }
+
+    override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
+        require(config is WecomAppConfig)
+        val corpId = config.corpId.trim()
+        val secret = config.secret.trim()
+        val agentId = config.agentId.trim()
+        require(corpId.isNotEmpty() && secret.isNotEmpty() && agentId.isNotEmpty()) {
+            "企业微信应用消息需要 CorpID、Secret 与 AgentID"
+        }
+        val token = accessToken(corpId, secret)
+        val json = JSONObject()
+            .put("touser", config.toUser.ifBlank { "@all" }.trim())
+            .put("msgtype", "text")
+            .put("agentid", agentId)
+            .put("text", JSONObject().put("content", truncateUtf8(payload.formatted(), 2000)))
+            .put("safe", 0)
+            .toString()
+        val response = postJson("$API/message/send?access_token=${encode(token)}", json)
+        val o = parseResponseObject(response, "企业微信应用")
+        if (o.optInt("errcode", -1) != 0) {
+            // token 过期时清缓存，下次重新获取
+            if (o.optInt("errcode") == 40014 || o.optInt("errcode") == 42001) {
+                synchronized(this) { cachedToken = "" }
+            }
+            throw ForwardException("企业微信应用返回: ${o.optString("errmsg", response)}")
+        }
+    }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 }
 
 object DingtalkForwarder : MessageForwarder {
@@ -225,6 +301,33 @@ object GenericWebhookForwarder : MessageForwarder {
             val idx = line.indexOf(':')
             if (idx > 0) line.substring(0, idx).trim() to line.substring(idx + 1).trim() else null
         }.toMap()
+        if (config.method.equals("GET", ignoreCase = true)) {
+            val query = if (config.payloadTemplate.isNotBlank()) {
+                GET_VARS.replace(config.payloadTemplate) { vars ->
+                    when (vars.value) {
+                        "{content}" -> encode(payload.formatted())
+                        "{sender}" -> encode(payload.sender)
+                        "{body}" -> encode(payload.body)
+                        "{timestamp}" -> encode(payload.timestamp.toString())
+                        "{device}" -> encode(payload.deviceLabel)
+                        "{sim}" -> encode(payload.simLabel)
+                        else -> vars.value
+                    }
+                }
+            } else {
+                listOf(
+                    "content" to payload.formatted(),
+                    "sender" to payload.sender,
+                    "body" to payload.body,
+                    "timestamp" to payload.timestamp.toString(),
+                    "device" to payload.deviceLabel,
+                    "sim" to payload.simLabel
+                ).joinToString("&") { (k, v) -> "$k=${encode(v)}" }
+            }
+            val sep = if (config.webhookUrl.contains("?")) "&" else "?"
+            getText("${config.webhookUrl}$sep$query", headers)
+            return
+        }
         val json = if (config.payloadTemplate.isNotBlank()) {
             val vars = mapOf(
                 "{content}" to jsonEscape(payload.formatted()),
@@ -247,6 +350,9 @@ object GenericWebhookForwarder : MessageForwarder {
         }
         postJson(config.webhookUrl, json, headers)
     }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+    private val GET_VARS = Regex("\\{(content|sender|body|timestamp|device|sim)\\}")
 
     private val PAYLOAD_VARS = Regex("\\{(content|sender|body|timestamp|device|sim)\\}")
 }
@@ -321,12 +427,34 @@ object BarkForwarder : MessageForwarder {
         val json = JSONObject()
             .put("title", config.title.ifBlank { "短信转发 · ${payload.deviceLabel}" })
             .put("body", truncateUtf8(payload.formatted(), 4000))
-            .put("group", "SmsRelay")
+            .put("group", config.group.ifBlank { "SmsRelay" })
+            .apply {
+                if (config.sound.isNotBlank()) put("sound", config.sound.trim())
+                if (config.icon.isNotBlank()) put("icon", config.icon.trim())
+                if (config.isArchive) put("isArchive", 1)
+            }
             .toString()
         val response = postJson("$base/$key", json)
         val o = parseResponseObject(response, "Bark")
         if (o.optInt("code", -1) != 200) {
             throw ForwardException("Bark 返回: ${o.optString("message", response)}")
+        }
+    }
+}
+
+/** PushDeer 开源推送：GET /message/push?pushkey=...&text=... */
+object PushDeerForwarder : MessageForwarder {
+    override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
+        require(config is PushDeerConfig)
+        val base = config.serverUrl.trim().trimEnd('/')
+        val key = config.pushKey.trim()
+        require(key.isNotEmpty()) { "PushDeer PushKey 不能为空" }
+        val url = "$base/message/push?pushkey=${URLEncoder.encode(key, "UTF-8")}" +
+            "&text=${URLEncoder.encode(truncateUtf8(payload.formatted(), 4000), "UTF-8")}&type=text"
+        val response = getText(url)
+        val o = parseResponseObject(response, "PushDeer")
+        if (o.optInt("code", -1) != 0) {
+            throw ForwardException("PushDeer 返回: ${o.optString("error", response)}")
         }
     }
 }

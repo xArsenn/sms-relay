@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [隐私政策](PRIVACY.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [更新日志](CHANGELOG.md)
 
-Android 应用：把收到的短信按规则自动转发到**邮箱、企业微信、钉钉、飞书、ntfy、Telegram、Bark、Server 酱、PushPlus** 或任意自定义 Webhook。
+Android 应用：把收到的短信按规则自动转发到**邮箱、企业微信群机器人/应用消息、钉钉、飞书、ntfy、Telegram、Bark、Server 酱、PushPlus、PushDeer** 或任意自定义 Webhook；同时支持**未接来电、低电量、开机**等设备事件转发。
 
 > 仅支持 Android。iOS 不允许第三方 App 读取短信。
 
@@ -15,19 +15,23 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 - 临时失败（5xx / 超时 / 断网）自动退避重发最多 3 次，且只重试失败通道；永久失败（4xx / 鉴权错）直接记日志与通知
 - 失败通知带「重发」快捷按钮，不必打开 App；日志页也可一键重发或手动补发待发队列
 - 滑动窗口去重、每小时转发上限
-- 日志成功 / 失败筛选，自动过期清理（可配置天数，上限 500 条）
+- 日志成功 / 失败筛选、关键词搜索、成功/失败统计、CSV 导出，自动过期清理（可配置天数，上限 500 条）
+- 未接来电转发（通话记录权限 + 去重）、低电量预警（阈值与冷却时间）、开机恢复通知
+- 界面语言切换（跟随系统 / 中文 / English）与主题切换（跟随系统 / 浅色 / 深色）
 
 **规则引擎**
-- 正则 / 包含两种匹配模式，支持发件人与正文条件
-- 优先级排序、命中即停、全局发件人白名单、双卡（卡 1 / 卡 2）条件
+- 正则 / 包含两种匹配模式，支持发件人与正文条件及 AND / OR 组合
+- 排除关键字 / 正则（如「退订」「广告」）、单规则生效时段（支持跨午夜）与星期、规则分组
+- 一键套用常用模板（验证码 / 银行 / 物流）
+- 优先级排序、命中即停、全局发件人白名单与黑名单、双卡（卡 1 / 卡 2）条件
 - 规则试跑器：输入模拟发件人和正文，不发送即预览命中规则与目标通道
 - 一条短信可命中多条规则并分发到多个通道
 
-**10 种通道**
-- 邮箱 SMTP（SSL / STARTTLS，AUTH PLAIN / LOGIN 自动协商）
-- 企业微信群机器人、钉钉群机器人（加签）、飞书群机器人（签名校验）
-- ntfy、Telegram Bot、Bark（iOS 推送）、Server 酱、PushPlus
-- 自定义 Webhook（自定义请求头 + 自定义 JSON 请求体模板）
+**12 种通道**
+- 邮箱 SMTP（SSL / STARTTLS，AUTH PLAIN / LOGIN 自动协商，自定义主题模板）
+- 企业微信群机器人、企业微信应用消息（Token 缓存与自动刷新）、钉钉群机器人（加签）、飞书群机器人（签名校验）
+- ntfy、Telegram Bot、Bark（iOS 推送，音效/图标/分组/归档）、Server 酱、PushPlus、PushDeer
+- 自定义 Webhook（GET / POST、自定义请求头 + 自定义 JSON 请求体模板）
 
 **隐私与可迁移**
 - Android Keystore（AES-256-GCM）加密保存所有密码与机器人密钥，兼容旧版明文配置自动迁移；密钥失效时降级提示而不闪退
@@ -72,6 +76,12 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 ### Bark（iPhone 接收推送）
 在 iPhone 安装 Bark App，复制其 Device Key；默认服务地址 `https://api.day.app`（可填自托管地址），即可把 Android 短信推送到 iPhone。
 
+### 企业微信应用消息
+在企业微信管理后台创建自建应用，填写 CorpID、应用 Secret、AgentID 与接收成员（默认 `@all`）。应用自动调用 `gettoken` 并缓存 access_token，过期或失效时自动刷新。
+
+### PushDeer
+在 [PushDeer](https://github.com/easychen/pushdeer) 获取 PushKey，默认服务地址 `https://api2.pushdeer.com`（可自托管）。
+
 ### Server 酱 / PushPlus
 - Server 酱：在 [sct.ftqq.com](https://sct.ftqq.com/) 获取 SendKey，消息通过微信服务号推送
 - PushPlus：在 [pushplus.plus](https://www.pushplus.plus/) 获取 Token，可填群组编码实现多人推送
@@ -93,27 +103,31 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 app/src/main/java/com/github/xarsenn/smsrelay/
 ├── SmsRelayApp.kt / MainActivity.kt / SetupWizardActivity.kt  # 入口与首次向导
 ├── receiver/
-│   ├── SmsReceiver.kt          # 短信广播接收，识别双卡并持久化到待发队列
+│   ├── SmsReceiver.kt          # 短信广播接收，识别双卡并统一入队
+│   ├── BatteryAlertReceiver.kt # 低电量广播
 │   ├── PendingAlarmReceiver.kt # 闹钟触发补发
-│   ├── BootReceiver.kt         # 开机/时区变化恢复调度
+│   ├── BootReceiver.kt         # 开机/时区变化恢复调度与事件补查
 │   └── ResendActionReceiver.kt # 通知栏「重发」按钮
 ├── worker/
+│   ├── EventEnqueuer.kt        # 短信/未接来电/低电量/开机统一入队
+│   ├── MissedCallWatcher.kt    # 通话记录监听与去重
+│   ├── DeviceEventMonitor.kt   # 低电量与开机事件
 │   ├── ForwardWorker.kt        # WorkManager 触发队列消费
 │   ├── PendingQueueDrainer.kt  # 待发队列消费、网络与免打扰判断、日志清理
 │   └── PendingScheduler.kt     # AlarmManager 精确/兼容闹钟调度
 ├── forwarder/
 │   ├── ForwardDispatcher.kt    # 规则匹配 + 去重限流 + 分发 + 临时失败判定 + 日志
-│   ├── MessageForwarders.kt    # 9 种 HTTP 通道 + 模板渲染 + 响应容错
+│   ├── MessageForwarders.kt    # 11 种 HTTP 通道 + 模板渲染 + 响应容错
 │   ├── SmtpForwarder.kt        # 原生 SMTP 客户端（PLAIN/LOGIN）
 │   ├── VerificationCodeMasker.kt # 验证码与自定义正则打码
 │   └── NotificationHelper.kt   # 失败通知渠道
 ├── data/
-│   ├── Entities.kt / Daos.kt / SmsRelayDatabase.kt / SmsRelayMigrations.kt  # Room v4（v1→v2→v3→v4 迁移 SQL 单一来源）
-│   ├── Preferences.kt / QuietHours.kt               # 设置、去重、限流、免打扰
+│   ├── Entities.kt / Daos.kt / SmsRelayDatabase.kt / SmsRelayMigrations.kt  # Room v5（v1→v2→v3→v4→v5 迁移 SQL 单一来源）
+│   ├── Preferences.kt / QuietHours.kt / RuleSchedule.kt # 设置、去重、限流、免打扰、规则时段
 │   ├── SecretBox.kt / TargetStore.kt                # Keystore 加密存取
 │   ├── ConfigBackup.kt         # 配置导入导出（深度脱敏）
 │   └── StatusDiagnostics.kt    # 运行状态一键自检
-└── ui/                          # 规则 / 通道 / 日志 / 设置 四个页面
+└── ui/                          # 规则 / 通道 / 日志 / 设置 四个页面 + 双语/主题
 app/src/test/java/               # JUnit 单元测试（脱敏、验证码、免打扰、规则、模板、Room 迁移）
 ```
 

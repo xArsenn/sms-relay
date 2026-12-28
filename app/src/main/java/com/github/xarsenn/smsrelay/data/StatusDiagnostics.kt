@@ -8,7 +8,9 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 
-enum class StatusAction { SMS_PERMISSION, NOTIFICATION_PERMISSION, BATTERY_OPTIMIZATION, EXACT_ALARM }
+enum class StatusAction {
+    SMS_PERMISSION, NOTIFICATION_PERMISSION, CALL_LOG_PERMISSION, BATTERY_OPTIMIZATION, EXACT_ALARM
+}
 
 data class StatusCheck(
     val title: String,
@@ -45,6 +47,16 @@ object StatusDiagnostics {
                 "通知权限", notifOk,
                 if (notifOk) "失败提醒与一键重发可正常弹出" else "未授予，转发失败时不会有通知",
                 if (notifOk) null else StatusAction.NOTIFICATION_PERMISSION
+            )
+        }
+
+        if (Preferences(context).forwardMissedCalls) {
+            val callOk = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+                PackageManager.PERMISSION_GRANTED
+            checks += StatusCheck(
+                "通话记录权限", callOk,
+                if (callOk) "已授予，可以转发未接来电" else "未授予，未接来电转发不会生效",
+                if (callOk) null else StatusAction.CALL_LOG_PERMISSION
             )
         }
 

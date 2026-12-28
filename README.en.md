@@ -2,7 +2,7 @@
 
 [中文说明](README.md)
 
-Automatically forward incoming Android SMS to **email, WeCom, DingTalk, Feishu, ntfy, Telegram, Bark, ServerChan, PushPlus** or any custom Webhook.
+Automatically forward incoming Android SMS and device events to **email, WeCom group bot / WeCom App, DingTalk, Feishu, ntfy, Telegram, Bark, ServerChan, PushPlus, PushDeer** or any custom Webhook.
 
 > Android only. iOS does not allow third-party apps to read SMS.
 > To receive notifications on iPhone, install the Bark app and add a Bark channel.
@@ -13,19 +13,22 @@ Automatically forward incoming Android SMS to **email, WeCom, DingTalk, Feishu, 
 - Incoming SMS are persisted to a Room pending queue before dispatch; process death, offline state and quiet hours do not lose messages
 - Exact alarm rescheduling after quiet hours, plus boot / timezone recovery
 - Automatic exponential backoff (up to 3 attempts) for transient failures, retrying only failed targets
-- Failure notifications with a one-tap "Resend" action; log filtering and manual resend
+- Failure notifications with a one-tap "Resend" action; log search, status counts, CSV export and manual resend
 - Sliding-window deduplication, hourly cap, log auto-expiry
+- Missed call forwarding, low battery alert (threshold + cooldown), boot notification
+- Language switch (System / 中文 / English) and theme switch (System / Light / Dark)
 
 **Rules**
-- Regex or substring matching on sender and body; optional SIM card condition (`卡 1` / `卡 2`)
-- Priority ordering, stop-on-match, global sender whitelist
+- Regex or substring matching on sender and body, AND / OR logic, exclude pattern
+- Per-rule active time window (including overnight) and weekdays, rule grouping, quick presets
+- Priority ordering, stop-on-match, global sender whitelist and blacklist, optional SIM card condition
 - Rule dry-run: preview matched rules and target channels without sending
 
-**10 destinations**
-- Email SMTP (SSL / STARTTLS, AUTH PLAIN / LOGIN)
-- WeCom, DingTalk (signed) and Feishu (signed) group bots
-- ntfy, Telegram Bot, Bark (iOS), ServerChan, PushPlus
-- Custom Webhook with custom headers and JSON body template
+**12 destinations**
+- Email SMTP (SSL / STARTTLS, AUTH PLAIN / LOGIN, custom subject template)
+- WeCom group bot, WeCom App message (cached access token), DingTalk (signed) and Feishu (signed) group bots
+- ntfy, Telegram Bot, Bark (iOS, sound / icon / group / archive), ServerChan, PushPlus, PushDeer
+- Custom Webhook (GET / POST, custom headers and JSON body template)
 
 **Privacy & security**
 - Passwords and bot secrets encrypted with Android Keystore (AES-256-GCM)

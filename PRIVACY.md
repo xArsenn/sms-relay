@@ -18,7 +18,7 @@ SmsRelay 是一个**纯本地、无后端**的 Android 短信转发工具。我�
 |---|---|---|
 | 规则、通道配置、转发日志、待发队列 | Room 数据库 `sms_relay.db` | 仅存本机；`allowBackup=false`，不进入云备份 |
 | 密码 / 机器人密钥 | Room 中经 Android Keystore AES-256-GCM 加密 | 明文密钥不会落盘 |
-| 开关、模板、白名单、脱敏规则 | SharedPreferences | 仅存本机 |
+| 开关、模板、白名单/黑名单、脱敏规则、已读未接来电键 | SharedPreferences | 仅存本机，不存通话内容或联系人姓名 |
 | 去重哈希、限流时间戳 | SharedPreferences | 只存 SHA-256 摘要和时间，不存短信原文 |
 
 **日志正文**：默认会在本机日志中保留已打码的短信正文，用于失败重发。可在「设置 → 日志不保存正文」关闭，并配置「日志保留天数」（默认 30 天，上限 500 条）或随时清空。
@@ -34,10 +34,11 @@ SmsRelay 是一个**纯本地、无后端**的 Android 短信转发工具。我�
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | 防止国产 Rom 拦截后台广播与补发闹钟 |
 | `RECEIVE_BOOT_COMPLETED` | 重启后恢复待发队列的定时补发 |
 | `SCHEDULE_EXACT_ALARM` | 免打扰结束后准时补发（未授予时退化为非精确闹钟） |
+| `READ_CALL_LOG` | **仅当开启「转发未接来电」后使用**：读取未接来电号码与时间；不读取通话内容、不读取联系人姓名，默认关闭 |
 
 ## 配置导出
 
-导出 JSON 会脱敏所有密码、机器人密钥、Webhook URL 中的 `key` / `access_token` 参数以及认证请求头。你分享导出的配置不会泄露密钥。
+导出 JSON 会脱敏所有密码、应用 Secret、PushDeer PushKey、机器人密钥、Webhook URL 中的 `key` / `access_token` 参数以及认证请求头。你分享导出的配置不会泄露密钥。
 
 ## 如何彻底清除数据
 

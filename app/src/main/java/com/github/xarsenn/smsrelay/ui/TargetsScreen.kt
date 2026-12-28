@@ -41,12 +41,14 @@ import com.github.xarsenn.smsrelay.data.EmailConfig
 import com.github.xarsenn.smsrelay.data.FeishuConfig
 import com.github.xarsenn.smsrelay.data.GenericConfig
 import com.github.xarsenn.smsrelay.data.NtfyConfig
+import com.github.xarsenn.smsrelay.data.PushDeerConfig
 import com.github.xarsenn.smsrelay.data.PushplusConfig
 import com.github.xarsenn.smsrelay.data.ServerchanConfig
 import com.github.xarsenn.smsrelay.data.TargetConfig
 import com.github.xarsenn.smsrelay.data.TargetEntity
 import com.github.xarsenn.smsrelay.data.TargetType
 import com.github.xarsenn.smsrelay.data.TelegramConfig
+import com.github.xarsenn.smsrelay.data.WecomAppConfig
 import com.github.xarsenn.smsrelay.data.WecomConfig
 
 @Composable
@@ -65,7 +67,7 @@ fun TargetsScreen(
             ExtendedFloatingActionButton(onClick = {
                 editing = null
                 showEditor = true
-            }) { Text("新建通道") }
+            }) { Text(tr("新建通道", "New target")) }
         }
     ) { padding ->
         LazyColumn(
@@ -112,12 +114,12 @@ fun TargetsScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         Row {
-                            TextButton(onClick = { onTest(target) }) { Text("发送测试") }
+                            TextButton(onClick = { onTest(target) }) { Text(tr("发送测试", "Test")) }
                             TextButton(onClick = {
                                 editing = target
                                 showEditor = true
-                            }) { Text("编辑") }
-                            TextButton(onClick = { onDelete(target) }) { Text("删除") }
+                            }) { Text(tr("编辑", "Edit")) }
+                            TextButton(onClick = { onDelete(target) }) { Text(tr("删除", "Delete")) }
                         }
                     }
                 }
@@ -125,7 +127,7 @@ fun TargetsScreen(
             if (targets.isEmpty()) {
                 item {
                     Text(
-                        "还没有转发通道。点击右下角按钮，添加邮箱、企微/钉钉/飞书群机器人、ntfy、Telegram、Bark 或微信推送通道。",
+                        "还没有转发通道。点击右下角按钮，添加邮箱、企微群机器人/应用消息、钉钉/飞书群机器人、自定义 Webhook、ntfy、Telegram、Server 酱、PushPlus、Bark 或 PushDeer。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -152,20 +154,28 @@ private fun fieldsFrom(target: TargetEntity?): Map<String, String> {
         is EmailConfig -> mapOf(
             "smtpHost" to c.smtpHost, "smtpPort" to c.smtpPort.toString(),
             "security" to c.security, "username" to c.username, "password" to c.password,
-            "from" to c.from, "to" to c.to
+            "from" to c.from, "to" to c.to, "subject" to c.subject
         )
         is WecomConfig -> mapOf("webhookUrl" to c.webhookUrl)
+        is WecomAppConfig -> mapOf(
+            "corpId" to c.corpId, "secret" to c.secret, "agentId" to c.agentId, "toUser" to c.toUser
+        )
         is DingtalkConfig -> mapOf("webhookUrl" to c.webhookUrl, "secret" to c.secret)
         is FeishuConfig -> mapOf("webhookUrl" to c.webhookUrl, "secret" to c.secret)
         is GenericConfig -> mapOf(
             "webhookUrl" to c.webhookUrl, "headers" to c.headers,
-            "payloadTemplate" to c.payloadTemplate
+            "payloadTemplate" to c.payloadTemplate, "method" to c.method
         )
         is NtfyConfig -> mapOf("serverUrl" to c.serverUrl, "topic" to c.topic, "token" to c.token)
         is TelegramConfig -> mapOf("botToken" to c.botToken, "chatId" to c.chatId)
         is ServerchanConfig -> mapOf("sendKey" to c.sendKey)
         is PushplusConfig -> mapOf("token" to c.token, "topic" to c.topic)
-        is BarkConfig -> mapOf("serverUrl" to c.serverUrl, "deviceKey" to c.deviceKey, "title" to c.title)
+        is BarkConfig -> mapOf(
+            "serverUrl" to c.serverUrl, "deviceKey" to c.deviceKey, "title" to c.title,
+            "sound" to c.sound, "icon" to c.icon, "group" to c.group,
+            "isArchive" to if (c.isArchive) "1" else "0"
+        )
+        is PushDeerConfig -> mapOf("serverUrl" to c.serverUrl, "pushKey" to c.pushKey)
         else -> emptyMap()
     }
 }
@@ -208,12 +218,16 @@ private fun TargetEditorDialog(
         TargetType.SERVERCHAN -> fields["sendKey"].orBlank()
         TargetType.PUSHPLUS -> fields["token"].orBlank()
         TargetType.BARK -> (serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) && fields["deviceKey"].orBlank()
+        TargetType.WECOM_APP -> fields["corpId"].orBlank() && fields["secret"].orBlank() &&
+            fields["agentId"].orBlank()
+        TargetType.PUSHDEER -> (serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) &&
+            fields["pushKey"].orBlank()
         else -> url.startsWith("https://")
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "新建转发通道" else "编辑转发通道") },
+        title = { Text(if (initial == null) tr("新建转发通道", "New target") else tr("编辑转发通道", "Edit target")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
@@ -227,12 +241,16 @@ private fun TargetEditorDialog(
                             selected = type == t,
                             onClick = {
                                 type = t
-                                fields = if (t == TargetType.EMAIL) {
-                                    mapOf("smtpPort" to "465", "security" to "SSL")
-                                } else if (t == TargetType.NTFY || t == TargetType.BARK) {
-                                    mapOf("serverUrl" to "https://ntfy.sh")
-                                } else {
-                                    fields.filterKeys { it == "webhookUrl" }
+                                fields = when (t) {
+                                    TargetType.EMAIL -> mapOf("smtpPort" to "465", "security" to "SSL")
+                                    TargetType.NTFY -> mapOf("serverUrl" to "https://ntfy.sh")
+                                    TargetType.BARK -> mapOf(
+                                        "serverUrl" to "https://api.day.app",
+                                        "group" to "SmsRelay"
+                                    )
+                                    TargetType.PUSHDEER -> mapOf("serverUrl" to "https://api2.pushdeer.com")
+                                    TargetType.GENERIC -> mapOf("method" to "POST")
+                                    else -> fields.filterKeys { it == "webhookUrl" }
                                 }
                             },
                             label = { Text(TargetType.labels[t] ?: t) }
@@ -259,8 +277,15 @@ private fun TargetEditorDialog(
                         field("password", "密码或授权码", password = true)
                         field("from", "发件人邮箱（留空同账号）")
                         field("to", "收件人邮箱（多个用逗号分隔）")
+                        field("subject", "自定义邮件主题（留空=短信转发：{sender}）")
                     }
                     TargetType.WECOM -> field("webhookUrl", "企业微信机器人 Webhook URL")
+                    TargetType.WECOM_APP -> {
+                        field("corpId", "企业 ID（CorpID）")
+                        field("secret", "应用 Secret", password = true)
+                        field("agentId", "应用 AgentID")
+                        field("toUser", "接收成员（默认 @all，多个用 | 分隔）")
+                    }
                     TargetType.DINGTALK -> {
                         field("webhookUrl", "钉钉机器人 Webhook URL")
                         field("secret", "加签密钥（未开启加签可留空）")
@@ -271,8 +296,19 @@ private fun TargetEditorDialog(
                     }
                     TargetType.GENERIC -> {
                         field("webhookUrl", "Webhook URL")
+                        Text("请求方式：", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("POST", "GET").forEach { m ->
+                                FilterChip(
+                                    selected = (fields["method"] ?: "POST") == m,
+                                    onClick = { fields = fields + ("method" to m) },
+                                    label = { Text(m) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         field("headers", "自定义请求头（每行 Key: Value，可留空）", singleLine = false)
-                        field("payloadTemplate", "自定义 JSON 请求体（可留空，支持 {content} {sender} {body} {timestamp} {device} {sim}）", singleLine = false)
+                        field("payloadTemplate", "自定义 JSON 请求体 / GET 查询参数（可留空，支持 {content} {sender} {body} {timestamp} {device} {sim}）", singleLine = false)
                     }
                     TargetType.NTFY -> {
                         field("serverUrl", "ntfy 服务地址（如 https://ntfy.sh）")
@@ -292,6 +328,21 @@ private fun TargetEditorDialog(
                         field("serverUrl", "Bark 服务地址（默认 https://api.day.app）")
                         field("deviceKey", "Device Key（Bark App 中复制）", password = true)
                         field("title", "通知标题（留空用默认标题）")
+                        field("sound", "推送音效（可选，如 bell、alarm）")
+                        field("icon", "通知图标 URL（可选）")
+                        field("group", "通知分组（默认 SmsRelay）")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(
+                                checked = fields["isArchive"] == "1",
+                                onCheckedChange = { fields = fields + ("isArchive" to if (it) "1" else "0") }
+                            )
+                            Text("自动归档到 Bark 历史记录")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    TargetType.PUSHDEER -> {
+                        field("serverUrl", "PushDeer 服务地址（默认 https://api2.pushdeer.com）")
+                        field("pushKey", "PushDeer PushKey", password = true)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -320,13 +371,21 @@ private fun TargetEditorDialog(
                             username = fields["username"].orEmpty().trim(),
                             password = fields["password"].orEmpty(),
                             from = fields["from"].orEmpty().trim(),
-                            to = fields["to"].orEmpty().trim()
+                            to = fields["to"].orEmpty().trim(),
+                            subject = fields["subject"].orEmpty().trim()
                         )
                         TargetType.WECOM -> WecomConfig(url)
+                        TargetType.WECOM_APP -> WecomAppConfig(
+                            corpId = fields["corpId"].orEmpty().trim(),
+                            secret = fields["secret"].orEmpty().trim(),
+                            agentId = fields["agentId"].orEmpty().trim(),
+                            toUser = fields["toUser"].orEmpty().trim().ifBlank { "@all" }
+                        )
                         TargetType.DINGTALK -> DingtalkConfig(url, fields["secret"].orEmpty().trim())
                         TargetType.FEISHU -> FeishuConfig(url, fields["secret"].orEmpty().trim())
                         TargetType.GENERIC -> GenericConfig(
-                            url, fields["headers"].orEmpty(), fields["payloadTemplate"].orEmpty()
+                            url, fields["headers"].orEmpty(), fields["payloadTemplate"].orEmpty(),
+                            fields["method"] ?: "POST"
                         )
                         TargetType.NTFY -> NtfyConfig(
                             serverUrl, fields["topic"].orEmpty().trim(), fields["token"].orEmpty().trim()
@@ -339,7 +398,17 @@ private fun TargetEditorDialog(
                             fields["token"].orEmpty().trim(), fields["topic"].orEmpty().trim()
                         )
                         TargetType.BARK -> BarkConfig(
-                            serverUrl, fields["deviceKey"].orEmpty().trim(), fields["title"].orEmpty().trim()
+                            serverUrl = serverUrl,
+                            deviceKey = fields["deviceKey"].orEmpty().trim(),
+                            title = fields["title"].orEmpty().trim(),
+                            sound = fields["sound"].orEmpty().trim(),
+                            icon = fields["icon"].orEmpty().trim(),
+                            group = fields["group"].orEmpty().trim().ifBlank { "SmsRelay" },
+                            isArchive = fields["isArchive"] == "1"
+                        )
+                        TargetType.PUSHDEER -> PushDeerConfig(
+                            serverUrl = serverUrl,
+                            pushKey = fields["pushKey"].orEmpty().trim()
                         )
                         else -> WecomConfig(url)
                     }
@@ -355,9 +424,9 @@ private fun TargetEditorDialog(
                         )
                     )
                 }
-            ) { Text("保存") }
+            ) { Text(tr("保存", "Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("取消", "Cancel")) } }
     )
 }
 

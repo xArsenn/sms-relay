@@ -1,0 +1,6 @@
+- New channels: WeCom App messages and PushDeer
+- Custom email subject, Webhook GET/POST, Bark sound/icon/group/archive
+- Missed call, low battery and boot event forwarding
+- Rule exclude pattern, AND/OR logic, time window, weekdays, grouping and presets
+- Sender blacklist, log search, stats and CSV export
+- Language and theme switcher

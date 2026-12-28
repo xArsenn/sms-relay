@@ -2,7 +2,9 @@ package com.github.xarsenn.smsrelay
 
 import com.github.xarsenn.smsrelay.data.QuietHours
 import com.github.xarsenn.smsrelay.data.RuleEntity
+import com.github.xarsenn.smsrelay.data.RuleLogic
 import com.github.xarsenn.smsrelay.data.RuleMode
+import com.github.xarsenn.smsrelay.data.RuleSchedule
 import com.github.xarsenn.smsrelay.forwarder.ForwardPayload
 import com.github.xarsenn.smsrelay.forwarder.VerificationCodeMasker
 import com.github.xarsenn.smsrelay.worker.PendingQueueDrainer
@@ -98,6 +100,72 @@ class ForwardingLogicTest {
         val simOnly = RuleEntity(name = "sim1", simPattern = "卡 1")
         assertTrue(simOnly.matches("任意", "任意", "卡 1"))
         assertFalse(simOnly.matches("任意", "任意", "卡 2"))
+    }
+
+    @Test
+    fun ruleExcludeAndOrLogic() {
+        val andRule = RuleEntity(
+            name = "and", senderPattern = "10086", bodyPattern = "验证码",
+            matchMode = RuleMode.CONTAINS, matchLogic = RuleLogic.AND
+        )
+        assertTrue(andRule.matches("10086", "您的验证码是 123456"))
+        assertFalse(andRule.matches("10086", "本月账单已出"))
+        assertFalse(andRule.matches("10010", "您的验证码是 123456"))
+
+        val orRule = andRule.copy(matchLogic = RuleLogic.OR)
+        assertTrue(orRule.matches("10086", "本月账单已出"))
+        assertTrue(orRule.matches("10010", "您的验证码是 123456"))
+        assertFalse(orRule.matches("10010", "本月账单已出"))
+
+        val excludedRegex = RuleEntity(
+            name = "ex-regex", senderPattern = "^10086$", bodyPattern = "验证码",
+            matchMode = RuleMode.REGEX, excludePattern = "退订|广告"
+        )
+        assertFalse(excludedRegex.matches("10086", "验证码 123456，回复退订"))
+        assertTrue(excludedRegex.matches("10086", "验证码 123456"))
+        assertFalse(excludedRegex.matches("1069广告", "验证码 123456"))
+
+        val excludedContains = andRule.copy(excludePattern = "退订")
+        assertFalse(excludedContains.matches("10086", "验证码 123456，回复退订"))
+        assertTrue(excludedContains.matches("10086", "验证码 123456"))
+    }
+
+    @Test
+    fun ruleTimeWindowAndWeekdays() {
+        assertEquals(setOf(1, 3, 5), RuleSchedule.parseWeekdays("1,3,5"))
+        assertEquals(setOf(1, 2, 3, 4, 5, 6, 7), RuleSchedule.parseWeekdays("1，2;3；4,5,6,7"))
+        assertEquals(emptySet<Int>(), RuleSchedule.parseWeekdays("0,8,abc"))
+    }
+
+    @Test
+    fun ruleScheduleActiveWindow() {
+        // 2026-12-27 是周日，dayOffset=1 为周一，dayOffset=6 为周六
+        val mondayNoon = timeAt(12, 0, 1)
+        val rule = RuleEntity(
+            name = "workday", timeStart = "09:00", timeEnd = "18:00", weekdays = "1,2,3,4,5"
+        )
+        assertTrue(rule.matches("10086", "内容", now = mondayNoon, timeZone = china))
+        assertFalse(rule.matches("10086", "内容", now = timeAt(20, 0, 1), timeZone = china))
+        assertFalse(rule.matches("10086", "内容", now = timeAt(12, 0, 6), timeZone = china))
+
+        val overnight = RuleEntity(name = "night", timeStart = "23:00", timeEnd = "07:00")
+        assertTrue(overnight.matches("10086", "内容", now = timeAt(23, 30), timeZone = china))
+        assertTrue(overnight.matches("10086", "内容", now = timeAt(2, 0), timeZone = china))
+        assertFalse(overnight.matches("10086", "内容", now = timeAt(12, 0), timeZone = china))
+    }
+
+    @Test
+    fun payloadRenderForSubjectAndCustomTemplate() {
+        val payload = ForwardPayload(
+            sender = "95588",
+            body = "余额变动",
+            timestamp = timeAt(9, 30),
+            deviceLabel = "备用机",
+            simLabel = "卡 2",
+            template = "{sender}|{body}"
+        )
+        assertEquals("【银行】95588 · 卡 2", payload.render("【银行】{sender} · {sim}"))
+        assertEquals("95588|余额变动", payload.formatted())
     }
 
     @Test

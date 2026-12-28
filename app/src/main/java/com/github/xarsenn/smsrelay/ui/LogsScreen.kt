@@ -15,6 +15,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +24,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.github.xarsenn.smsrelay.data.LogEntity
@@ -35,28 +37,58 @@ fun LogsScreen(
     logs: List<LogEntity>,
     onClear: () -> Unit,
     onRetryPending: () -> Unit,
-    onResend: (LogEntity) -> Unit
+    onResend: (LogEntity) -> Unit,
+    onExportCsv: (String) -> Unit
 ) {
     var confirmClear by remember { mutableStateOf(false) }
     var filter by remember { mutableIntStateOf(0) } // 0 全部 / 1 成功 / 2 失败
+    var query by remember { mutableStateOf("") }
 
-    val visible = when (filter) {
-        1 -> logs.filter { it.success }
-        2 -> logs.filter { !it.success }
-        else -> logs
+    val successCount = logs.count { it.success }
+    val failCount = logs.size - successCount
+    val keyword = query.trim()
+    val visible = logs.filter { log ->
+        val statusOk = when (filter) {
+            1 -> log.success
+            2 -> !log.success
+            else -> true
+        }
+        statusOk && (keyword.isBlank() ||
+            log.sender.contains(keyword, ignoreCase = true) ||
+            log.bodyPreview.contains(keyword, ignoreCase = true) ||
+            log.targetName.contains(keyword, ignoreCase = true) ||
+            log.error.contains(keyword, ignoreCase = true))
     }
 
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("转发日志", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onRetryPending) { Text("补发待发") }
-            TextButton(onClick = { confirmClear = true }) { Text("清空") }
+            Text(tr("转发日志", "Forwarding logs"), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = { onExportCsv(buildLogCsv(logs)) }) { Text(tr("导出 CSV", "CSV")) }
+            TextButton(onClick = onRetryPending) { Text(tr("补发待发", "Resend queue")) }
+            TextButton(onClick = { confirmClear = true }) { Text(tr("清空", "Clear")) }
         }
+        Text(
+            tr("共 ${logs.size} 条 · 成功 $successCount · 失败 $failCount",
+                "Total ${logs.size} · Success $successCount · Failed $failCount"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text(tr("搜索发件人 / 正文 / 通道 / 错误", "Search sender / body / target / error")) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        )
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
-            listOf("全部", "成功", "失败").forEachIndexed { index, label ->
+            listOf(tr("全部", "All"), tr("成功", "Success"), tr("失败", "Failed")).forEachIndexed { index, label ->
                 FilterChip(selected = filter == index, onClick = { filter = index }, label = { Text(label) })
             }
         }
@@ -70,14 +102,14 @@ fun LogsScreen(
                     Column(Modifier.padding(14.dp)) {
                         Row {
                             Text(
-                                if (log.success) "成功" else "失败",
+                                if (log.success) tr("成功", "Success") else tr("失败", "Failed"),
                                 color = if (log.success) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.labelLarge
                             )
                             Spacer(Modifier.weight(1f))
                             Text(
-                                SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA).format(Date(log.timestamp)),
+                                SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -94,19 +126,20 @@ fun LogsScreen(
                         )
                         if (log.error.isNotBlank()) {
                             Text(
-                                "错误：${log.error}",
+                                "${tr("错误", "Error")}：${log.error}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
-                        TextButton(onClick = { onResend(log) }) { Text("重发") }
+                        TextButton(onClick = { onResend(log) }) { Text(tr("重发", "Resend")) }
                     }
                 }
             }
             if (visible.isEmpty()) {
                 item {
                     Text(
-                        "暂无符合条件的转发记录。收到短信或点击「发送测试」后会出现在这里。",
+                        tr("暂无符合条件的转发记录。收到短信或点击「发送测试」后会出现在这里。",
+                            "No matching logs yet. They appear after an SMS arrives or a test is sent."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -118,15 +151,33 @@ fun LogsScreen(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("清空日志") },
-            text = { Text("确定删除全部转发记录吗？规则与通道配置不受影响。") },
+            title = { Text(tr("清空日志", "Clear logs")) },
+            text = { Text(tr("确定删除全部转发记录吗？规则与通道配置不受影响。",
+                "Delete all forwarding logs? Rules and targets are unaffected.")) },
             confirmButton = {
                 TextButton(onClick = {
                     onClear()
                     confirmClear = false
-                }) { Text("确定") }
+                }) { Text(tr("确定", "OK")) }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(tr("取消", "Cancel")) } }
         )
+    }
+}
+
+private fun buildLogCsv(logs: List<LogEntity>): String {
+    fun escape(value: String): String = "\"${value.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ")}\""
+    val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+    return buildString {
+        append("timestamp,sender,sim,target,status,error,body_preview\n")
+        logs.forEach { log ->
+            append(fmt.format(Date(log.timestamp))).append(',')
+            append(escape(log.sender)).append(',')
+            append(escape(log.simLabel)).append(',')
+            append(escape(log.targetName)).append(',')
+            append(if (log.success) "success" else "failed").append(',')
+            append(escape(log.error)).append(',')
+            append(escape(log.bodyPreview)).append('\n')
+        }
     }
 }

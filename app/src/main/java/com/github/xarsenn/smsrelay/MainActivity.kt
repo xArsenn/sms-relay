@@ -50,12 +50,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.data.StatusAction
+import com.github.xarsenn.smsrelay.ui.I18n
 import com.github.xarsenn.smsrelay.ui.LogsScreen
 import com.github.xarsenn.smsrelay.ui.RulesScreen
 import com.github.xarsenn.smsrelay.ui.SettingsScreen
 import com.github.xarsenn.smsrelay.ui.SmsRelayTheme
 import com.github.xarsenn.smsrelay.ui.TargetsScreen
 import com.github.xarsenn.smsrelay.ui.MainViewModel
+import com.github.xarsenn.smsrelay.ui.tr
 
 private data class TabItem(val label: String, val icon: ImageVector)
 
@@ -66,12 +68,16 @@ class MainActivity : FragmentActivity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-    private fun exportConfigText(json: String) {
+    private fun copyToClipboard(label: String, text: String, successMessage: String) {
         runCatching {
             val clipboard = getSystemService(ClipboardManager::class.java)
-            clipboard.setPrimaryClip(ClipData.newPlainText("SmsRelay 配置备份", json))
-            toast("配置已复制到剪贴板（密钥已脱敏）")
-        }.onFailure { toast("复制失败：${it.message}") }
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+            toast(successMessage)
+        }.onFailure { toast("${tr("复制失败", "Copy failed")}：${it.message}") }
+    }
+
+    private fun exportConfigText(json: String) {
+        copyToClipboard("SmsRelay 配置备份", json, tr("配置已复制到剪贴板（密钥已脱敏）", "Config copied (secrets redacted)"))
     }
 
     private fun requestBatteryOptimization() {
@@ -83,17 +89,20 @@ class MainActivity : FragmentActivity() {
                 )
             )
         } catch (_: ActivityNotFoundException) {
-            toast("当前系统不支持此设置页，请手动关闭电池优化")
+            toast(tr("当前系统不支持此设置页，请手动关闭电池优化",
+                "Battery optimization settings unavailable; please disable manually"))
         }
     }
 
     private fun handleStatusAction(
         action: StatusAction,
         requestSms: () -> Unit,
+        requestCallLog: () -> Unit,
         requestNotifications: () -> Unit
     ) {
         when (action) {
             StatusAction.SMS_PERMISSION -> requestSms()
+            StatusAction.CALL_LOG_PERMISSION -> requestCallLog()
             StatusAction.BATTERY_OPTIMIZATION -> requestBatteryOptimization()
             StatusAction.NOTIFICATION_PERMISSION -> requestNotifications()
             StatusAction.EXACT_ALARM -> {
@@ -101,7 +110,8 @@ class MainActivity : FragmentActivity() {
                     try {
                         startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
                     } catch (_: ActivityNotFoundException) {
-                        toast("请到系统设置 → 应用 → 闹钟与提醒中允许精确闹钟")
+                        toast(tr("请到系统设置 → 应用 → 闹钟与提醒中允许精确闹钟",
+                            "Enable exact alarms in System Settings → Apps → Alarms & reminders"))
                     }
                 }
             }
@@ -115,152 +125,191 @@ class MainActivity : FragmentActivity() {
             finish()
             return
         }
+        I18n.apply(this)
         setContent {
-            SmsRelayTheme {
-                val vm: MainViewModel = viewModel(factory = MainViewModel.Factory(this))
-                val tabs = listOf(
-                    TabItem("规则", Icons.Rounded.Home),
-                    TabItem("通道", Icons.Rounded.Email),
-                    TabItem("日志", Icons.Rounded.Notifications),
-                    TabItem("设置", Icons.Rounded.Settings)
-                )
-                var tab by remember { mutableIntStateOf(0) }
-                var smsGranted by remember {
-                    mutableStateOf(
-                        ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS)
-                            == PackageManager.PERMISSION_GRANTED
+            val vm: MainViewModel = viewModel(factory = MainViewModel.Factory(this))
+            var appearanceVersion by remember { mutableIntStateOf(0) }
+            key(appearanceVersion) {
+                SmsRelayTheme(themeMode = Preferences(this@MainActivity).themeMode) {
+                    val tabs = listOf(
+                        TabItem(tr("规则", "Rules"), Icons.Rounded.Home),
+                        TabItem(tr("通道", "Targets"), Icons.Rounded.Email),
+                        TabItem(tr("日志", "Logs"), Icons.Rounded.Notifications),
+                        TabItem(tr("设置", "Settings"), Icons.Rounded.Settings)
                     )
-                }
-                val requestSms = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    smsGranted = granted
-                    toast(if (granted) "短信权限已授予" else "未授予短信权限，无法自动转发")
-                }
-                val requestNotifications = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestPermission()
-                ) { }
-
-                LaunchedEffect(Unit) {
-                    if (Build.VERSION.SDK_INT >= 33 &&
-                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS)
-                        != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-
-                val appLockEnabled = vm.preferences.appLockEnabled && Build.VERSION.SDK_INT >= 28
-                var unlocked by remember { mutableStateOf(!appLockEnabled) }
-
-                DisposableEffect(Unit) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_STOP && appLockEnabled) unlocked = false
-                    }
-                    this@MainActivity.lifecycle.addObserver(observer)
-                    onDispose { this@MainActivity.lifecycle.removeObserver(observer) }
-                }
-
-                LaunchedEffect(appLockEnabled, unlocked) {
-                    if (!appLockEnabled || unlocked) return@LaunchedEffect
-                    val executor = ContextCompat.getMainExecutor(this@MainActivity)
-                    val prompt = BiometricPrompt(
-                        this@MainActivity,
-                        executor,
-                        object : BiometricPrompt.AuthenticationCallback() {
-                            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                                unlocked = true
-                            }
-                        }
-                    )
-                    val info = BiometricPrompt.PromptInfo.Builder()
-                        .setTitle("解锁短信转发器")
-                        .setSubtitle("验证指纹或锁屏密码以查看转发日志")
-                        .setAllowedAuthenticators(
-                            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    var tab by remember { mutableIntStateOf(0) }
+                    var smsGranted by remember {
+                        mutableStateOf(
+                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECEIVE_SMS)
+                                == PackageManager.PERMISSION_GRANTED
                         )
-                        .build()
-                    prompt.authenticate(info)
-                }
-
-                if (!unlocked) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                        Text("已锁定，请验证身份", style = MaterialTheme.typography.titleMedium)
                     }
-                    return@SmsRelayTheme
-                }
+                    val requestSms = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission()
+                    ) { granted ->
+                        smsGranted = granted
+                        toast(if (granted) tr("短信权限已授予", "SMS permission granted")
+                        else tr("未授予短信权限，无法自动转发", "SMS permission denied; forwarding disabled"))
+                    }
+                    val requestCallLog = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission()
+                    ) { granted ->
+                        toast(if (granted) tr("通话记录权限已授予", "Call log permission granted")
+                        else tr("未授予通话记录权限，无法转发未接来电", "Call log permission denied"))
+                    }
+                    val requestNotifications = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission()
+                    ) { }
 
-                Scaffold(
-                    topBar = { TopAppBar(title = { Text("短信转发器") }) },
-                    bottomBar = {
-                        NavigationBar {
-                            tabs.forEachIndexed { index, item ->
-                                NavigationBarItem(
-                                    selected = tab == index,
-                                    onClick = { tab = index },
-                                    icon = { Icon(item.icon, contentDescription = item.label) },
-                                    label = { Text(item.label) }
-                                )
-                            }
+                    LaunchedEffect(Unit) {
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        if (vm.preferences.forwardMissedCalls &&
+                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_CALL_LOG)
+                            != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestCallLog.launch(Manifest.permission.READ_CALL_LOG)
                         }
                     }
-                ) { padding ->
-                    Box(Modifier.padding(padding)) {
-                        when (tab) {
-                            0 -> RulesScreen(
-                                rules = vm.rules.value,
-                                targets = vm.targets.value,
-                                onSave = vm::saveRule,
-                                onDelete = vm::deleteRule,
-                                onPreview = { sender, body, sim, onResult ->
-                                    vm.previewRules(sender, body, sim, onResult)
-                                },
-                                onSimulate = { vm.simulateIncomingSms(); toast("已模拟一条测试短信") }
-                            )
-                            1 -> TargetsScreen(
-                                targets = vm.targets.value,
-                                decryptError = vm.decryptError.value,
-                                onSave = vm::saveTarget,
-                                onDelete = vm::deleteTarget,
-                                onTest = { target ->
-                                    vm.sendTest(target) { error ->
-                                        toast(if (error == null) "测试消息已发送" else "发送失败：$error")
-                                    }
+
+                    val appLockEnabled = vm.preferences.appLockEnabled && Build.VERSION.SDK_INT >= 28
+                    var unlocked by remember { mutableStateOf(!appLockEnabled) }
+
+                    DisposableEffect(Unit) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            if (event == Lifecycle.Event.ON_STOP && appLockEnabled) unlocked = false
+                        }
+                        this@MainActivity.lifecycle.addObserver(observer)
+                        onDispose { this@MainActivity.lifecycle.removeObserver(observer) }
+                    }
+
+                    LaunchedEffect(appLockEnabled, unlocked) {
+                        if (!appLockEnabled || unlocked) return@LaunchedEffect
+                        val executor = ContextCompat.getMainExecutor(this@MainActivity)
+                        val prompt = BiometricPrompt(
+                            this@MainActivity,
+                            executor,
+                            object : BiometricPrompt.AuthenticationCallback() {
+                                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                                    unlocked = true
                                 }
+                            }
+                        )
+                        val info = BiometricPrompt.PromptInfo.Builder()
+                            .setTitle(tr("解锁短信转发器", "Unlock SmsRelay"))
+                            .setSubtitle(tr("验证指纹或锁屏密码以查看转发日志", "Verify fingerprint or device credential"))
+                            .setAllowedAuthenticators(
+                                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
                             )
-                            2 -> LogsScreen(
-                                logs = vm.logs.value,
-                                onClear = vm::clearLogs,
-                                onRetryPending = {
-                                    vm.retryPending()
-                                    toast("已尝试补发待发队列")
-                                },
-                                onResend = { log ->
-                                    vm.resend(log) { error ->
-                                        toast(if (error == null) "已重发" else "重发失败：$error")
-                                    }
+                            .build()
+                        prompt.authenticate(info)
+                    }
+
+                    if (!unlocked) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text(tr("已锁定，请验证身份", "Locked — verify your identity"),
+                                style = MaterialTheme.typography.titleMedium)
+                        }
+                        return@SmsRelayTheme
+                    }
+
+                    Scaffold(
+                        topBar = { TopAppBar(title = { Text(tr("短信转发器", "SmsRelay")) }) },
+                        bottomBar = {
+                            NavigationBar {
+                                tabs.forEachIndexed { index, item ->
+                                    NavigationBarItem(
+                                        selected = tab == index,
+                                        onClick = { tab = index },
+                                        icon = { Icon(item.icon, contentDescription = item.label) },
+                                        label = { Text(item.label) }
+                                    )
                                 }
-                            )
-                            3 -> key(vm.settingsVersion.intValue) {
-                                SettingsScreen(
-                                    preferences = vm.preferences,
-                                    smsPermissionGranted = smsGranted,
-                                    onRequestSmsPermission = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
-                                    onRequestBatteryOptimization = ::requestBatteryOptimization,
-                                    onExportConfig = { exportConfigText(vm.exportConfig()) },
-                                    onImportConfig = { json -> vm.importConfig(json) { msg -> toast(msg ?: "导入完成") } },
-                                    onStatusAction = { action ->
-                                        handleStatusAction(
-                                            action,
-                                            requestSms = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
-                                            requestNotifications = {
-                                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            }
-                                        )
+                            }
+                        }
+                    ) { padding ->
+                        Box(Modifier.padding(padding)) {
+                            when (tab) {
+                                0 -> RulesScreen(
+                                    rules = vm.rules.value,
+                                    targets = vm.targets.value,
+                                    onSave = vm::saveRule,
+                                    onDelete = vm::deleteRule,
+                                    onPreview = { sender, body, sim, onResult ->
+                                        vm.previewRules(sender, body, sim, onResult)
                                     },
-                                    onCheckStatus = { onResult -> vm.runDiagnostics(onResult) }
+                                    onSimulate = {
+                                        vm.simulateIncomingSms()
+                                        toast(tr("已模拟一条测试短信", "Simulated an incoming SMS"))
+                                    }
                                 )
+                                1 -> TargetsScreen(
+                                    targets = vm.targets.value,
+                                    decryptError = vm.decryptError.value,
+                                    onSave = vm::saveTarget,
+                                    onDelete = vm::deleteTarget,
+                                    onTest = { target ->
+                                        vm.sendTest(target) { error ->
+                                            toast(if (error == null) tr("测试消息已发送", "Test message sent")
+                                            else "${tr("发送失败", "Send failed")}：$error")
+                                        }
+                                    }
+                                )
+                                2 -> LogsScreen(
+                                    logs = vm.logs.value,
+                                    onClear = vm::clearLogs,
+                                    onRetryPending = {
+                                        vm.retryPending()
+                                        toast(tr("已尝试补发待发队列", "Triggered pending queue retry"))
+                                    },
+                                    onResend = { log ->
+                                        vm.resend(log) { error ->
+                                            toast(if (error == null) tr("已重发", "Resent")
+                                            else "${tr("重发失败", "Resend failed")}：$error")
+                                        }
+                                    },
+                                    onExportCsv = { csv ->
+                                        copyToClipboard("SmsRelay logs", csv,
+                                            tr("日志 CSV 已复制到剪贴板", "Log CSV copied to clipboard"))
+                                    }
+                                )
+                                3 -> key(vm.settingsVersion.intValue) {
+                                    SettingsScreen(
+                                        preferences = vm.preferences,
+                                        smsPermissionGranted = smsGranted,
+                                        onRequestSmsPermission = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
+                                        onRequestBatteryOptimization = ::requestBatteryOptimization,
+                                        onExportConfig = { exportConfigText(vm.exportConfig()) },
+                                        onImportConfig = { json ->
+                                            vm.importConfig(json) { msg ->
+                                                toast(msg ?: tr("导入完成", "Import complete"))
+                                            }
+                                        },
+                                        onStatusAction = { action ->
+                                            handleStatusAction(
+                                                action,
+                                                requestSms = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
+                                                requestCallLog = {
+                                                    requestCallLog.launch(Manifest.permission.READ_CALL_LOG)
+                                                },
+                                                requestNotifications = {
+                                                    requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                }
+                                            )
+                                        },
+                                        onCheckStatus = { onResult -> vm.runDiagnostics(onResult) },
+                                        onAppearanceChanged = {
+                                            I18n.apply(this@MainActivity)
+                                            vm.settingsVersion.intValue++
+                                            appearanceVersion++
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

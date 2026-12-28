@@ -8,6 +8,7 @@ import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.data.SmsRelayDatabase
 import com.github.xarsenn.smsrelay.forwarder.DispatchOutcome
 import com.github.xarsenn.smsrelay.forwarder.ForwardDispatcher
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 
 /** 消费持久化待发队列：免打扰、断网与临时失败时保留并安排补发。 */
@@ -107,15 +108,18 @@ class PendingQueueDrainer(context: Context) {
         db.logDao().keepLatest(500)
     }
 
-    suspend fun enqueue(sender: String, body: String, timestamp: Long, simLabel: String) {
-        db.pendingDao().insert(
-            PendingEntity(
-                sender = sender,
-                body = body,
-                smsTimestamp = timestamp,
-                simLabel = simLabel
+    /** 同步写入待发队列，保证在 WorkManager 调度之前已落库，避免进程被杀导致丢消息。 */
+    fun enqueue(sender: String, body: String, timestamp: Long, simLabel: String) {
+        runBlocking {
+            db.pendingDao().insert(
+                PendingEntity(
+                    sender = sender,
+                    body = body,
+                    smsTimestamp = timestamp,
+                    simLabel = simLabel
+                )
             )
-        )
+        }
     }
 
     companion object {

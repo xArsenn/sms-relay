@@ -95,11 +95,71 @@ class Preferences(context: Context) {
         get() = prefs.getBoolean("app_lock_enabled", false)
         set(value) = prefs.edit().putBoolean("app_lock_enabled", value).apply()
 
+    var blacklistEnabled: Boolean
+        get() = prefs.getBoolean("blacklist_enabled", false)
+        set(value) = prefs.edit().putBoolean("blacklist_enabled", value).apply()
+
+    /** 每行或逗号分隔一个发件人关键字，命中任意关键字直接丢弃 */
+    var blacklistText: String
+        get() = prefs.getString("blacklist_text", "") ?: ""
+        set(value) = prefs.edit().putString("blacklist_text", value).apply()
+
+    var forwardMissedCalls: Boolean
+        get() = prefs.getBoolean("forward_missed_calls", false)
+        set(value) = prefs.edit().putBoolean("forward_missed_calls", value).apply()
+
+    var lowBatteryEnabled: Boolean
+        get() = prefs.getBoolean("low_battery_enabled", false)
+        set(value) = prefs.edit().putBoolean("low_battery_enabled", value).apply()
+
+    var lowBatteryThreshold: Int
+        get() = prefs.getInt("low_battery_threshold", 20)
+        set(value) = prefs.edit().putInt("low_battery_threshold", value.coerceIn(5, 90)).apply()
+
+    var lowBatteryCooldownMinutes: Int
+        get() = prefs.getInt("low_battery_cooldown_minutes", 60)
+        set(value) = prefs.edit().putInt("low_battery_cooldown_minutes", value.coerceIn(1, 720)).apply()
+
+    var notifyOnBoot: Boolean
+        get() = prefs.getBoolean("notify_on_boot", false)
+        set(value) = prefs.edit().putBoolean("notify_on_boot", value).apply()
+
+    /** SYSTEM / ZH / EN */
+    var language: String
+        get() = prefs.getString("language", "SYSTEM") ?: "SYSTEM"
+        set(value) = prefs.edit().putString("language", value).apply()
+
+    /** SYSTEM / LIGHT / DARK */
+    var themeMode: String
+        get() = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM"
+        set(value) = prefs.edit().putString("theme_mode", value).apply()
+
+    var lastLowBatteryAlertAt: Long
+        get() = prefs.getLong("last_low_battery_alert_at", 0L)
+        set(value) = prefs.edit().putLong("last_low_battery_alert_at", value).apply()
+
+    var lastBootNotifiedAt: Long
+        get() = prefs.getLong("last_boot_notified_at", 0L)
+        set(value) = prefs.edit().putLong("last_boot_notified_at", value).apply()
+
+    /** 已处理过的未接来电标识，防止进程重启后重复上报 */
+    var seenCallKeys: String
+        get() = prefs.getString("seen_call_keys", "[]") ?: "[]"
+        set(value) = prefs.edit().putString("seen_call_keys", value).apply()
+
     fun whitelistEntries(): List<String> = whitelistText
         .split("\n", ",", "，", ";", "；")
         .map { it.trim() }.filter { it.isNotEmpty() }
 
+    fun isSenderBlocked(sender: String): Boolean {
+        if (!blacklistEnabled) return false
+        return blacklistText.split("\n", ",", "，", ";", "；")
+            .map { it.trim() }.filter { it.isNotEmpty() }
+            .any { sender.contains(it, ignoreCase = true) }
+    }
+
     fun isSenderAllowed(sender: String): Boolean {
+        if (isSenderBlocked(sender)) return false
         if (!whitelistEnabled) return true
         val entries = whitelistEntries()
         if (entries.isEmpty()) return true
@@ -184,6 +244,15 @@ class Preferences(context: Context) {
         put("logRetentionDays", logRetentionDays)
         put("storeBodyInLogs", storeBodyInLogs)
         put("appLockEnabled", appLockEnabled)
+        put("blacklistEnabled", blacklistEnabled)
+        put("blacklistText", blacklistText)
+        put("forwardMissedCalls", forwardMissedCalls)
+        put("lowBatteryEnabled", lowBatteryEnabled)
+        put("lowBatteryThreshold", lowBatteryThreshold)
+        put("lowBatteryCooldownMinutes", lowBatteryCooldownMinutes)
+        put("notifyOnBoot", notifyOnBoot)
+        put("language", language)
+        put("themeMode", themeMode)
     }
 
     fun importPrefs(o: JSONObject) {
@@ -205,6 +274,15 @@ class Preferences(context: Context) {
         if (o.has("logRetentionDays")) logRetentionDays = o.optInt("logRetentionDays", 30)
         if (o.has("storeBodyInLogs")) storeBodyInLogs = o.optBoolean("storeBodyInLogs", true)
         if (o.has("appLockEnabled")) appLockEnabled = o.optBoolean("appLockEnabled", false)
+        if (o.has("blacklistEnabled")) blacklistEnabled = o.optBoolean("blacklistEnabled", false)
+        if (o.has("blacklistText")) blacklistText = o.optString("blacklistText", "")
+        if (o.has("forwardMissedCalls")) forwardMissedCalls = o.optBoolean("forwardMissedCalls", false)
+        if (o.has("lowBatteryEnabled")) lowBatteryEnabled = o.optBoolean("lowBatteryEnabled", false)
+        if (o.has("lowBatteryThreshold")) lowBatteryThreshold = o.optInt("lowBatteryThreshold", 20)
+        if (o.has("lowBatteryCooldownMinutes")) lowBatteryCooldownMinutes = o.optInt("lowBatteryCooldownMinutes", 60)
+        if (o.has("notifyOnBoot")) notifyOnBoot = o.optBoolean("notifyOnBoot", false)
+        if (o.has("language")) language = o.optString("language", "SYSTEM")
+        if (o.has("themeMode")) themeMode = o.optString("themeMode", "SYSTEM")
     }
 
     private fun readKeyTimePairs(key: String): List<Pair<String, Long>> = runCatching {

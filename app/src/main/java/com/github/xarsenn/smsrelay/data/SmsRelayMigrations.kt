@@ -7,7 +7,7 @@ package com.github.xarsenn.smsrelay.data
  * 执行与运行时完全相同的语句，避免测试里复制 SQL 造成漂移。
  */
 object SmsRelayMigrations {
-    const val DB_VERSION = 4
+    const val DB_VERSION = 5
 
     data class Step(val from: Int, val to: Int, val sql: List<String>)
 
@@ -40,9 +40,19 @@ object SmsRelayMigrations {
         "ALTER TABLE pending ADD COLUMN retry_target_ids_json TEXT NOT NULL DEFAULT '[]'"
     )
 
+    val MIGRATION_4_5 = listOf(
+        "ALTER TABLE rules ADD COLUMN exclude_pattern TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE rules ADD COLUMN match_logic TEXT NOT NULL DEFAULT 'AND'",
+        "ALTER TABLE rules ADD COLUMN time_start TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE rules ADD COLUMN time_end TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE rules ADD COLUMN weekdays TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE rules ADD COLUMN group_name TEXT NOT NULL DEFAULT ''"
+    )
+
     val STEPS = listOf(
         Step(1, 2, MIGRATION_1_2),
         Step(2, 3, MIGRATION_2_3),
-        Step(3, 4, MIGRATION_3_4)
+        Step(3, 4, MIGRATION_3_4),
+        Step(4, 5, MIGRATION_4_5)
     )
 }

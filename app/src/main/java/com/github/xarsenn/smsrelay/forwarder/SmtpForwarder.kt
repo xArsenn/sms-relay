@@ -120,7 +120,8 @@ object SmtpForwarder : MessageForwarder {
             }
             requireCode(command("DATA"), "354")
 
-            val subject = "短信转发：${payload.sender}"
+            val subject = payload.render(config.subject.ifBlank { "短信转发：{sender}" })
+                .replace("\r", " ").replace("\n", " ").take(200)
             val encodedBody = b64Bytes(payload.formatted().toByteArray(StandardCharsets.UTF_8))
                 .chunked(76).joinToString("\r\n")
             val mime = buildString {

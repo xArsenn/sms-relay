@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0 (versionCode 6)
+
+- **New channels**: WeCom App message (`corpId` / `secret` / `agentId` / `toUser`, access-token cache) and PushDeer
+- **Channel enhancements**: custom email subject template, Webhook GET/POST support, Bark `sound` / `icon` / `group` / `isArchive`
+- **Device events**: missed call forwarding (`READ_CALL_LOG`, deduped via `seenCallKeys`), low battery alert with threshold & cooldown, boot notification
+- **Rule engine v5**: exclude pattern, AND/OR sender+body logic, per-rule time window (including overnight) and weekdays, rule grouping, one-click presets (OTP / banking / logistics)
+- **Filters & privacy**: sender blacklist (higher priority than whitelist and rules)
+- **Logs**: keyword search, success/failure counts, CSV export to clipboard
+- **UI**: manual language switch (System / 中文 / English), theme switch (System / Light / Dark)
+- Room v4→v5 migration + JVM tests for rule exclusion/logic/schedule, backup redaction and migration
+
 ## 2.0.0 (versionCode 5)
 
 - **Breaking**: application ID changed from `com.example.smsrelay` to `com.github.xarsenn.smsrelay`; uninstall older versions before installing

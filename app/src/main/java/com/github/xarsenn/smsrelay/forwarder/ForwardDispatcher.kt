@@ -29,6 +29,7 @@ class ForwardDispatcher(context: Context) {
     private fun forwarderFor(type: String): MessageForwarder? = when (type) {
         TargetType.EMAIL -> SmtpForwarder
         TargetType.WECOM -> WecomForwarder
+        TargetType.WECOM_APP -> WecomAppForwarder
         TargetType.DINGTALK -> DingtalkForwarder
         TargetType.FEISHU -> FeishuForwarder
         TargetType.GENERIC -> GenericWebhookForwarder
@@ -37,6 +38,7 @@ class ForwardDispatcher(context: Context) {
         TargetType.SERVERCHAN -> ServerchanForwarder
         TargetType.PUSHPLUS -> PushplusForwarder
         TargetType.BARK -> BarkForwarder
+        TargetType.PUSHDEER -> PushDeerForwarder
         else -> null
     }
 
@@ -46,8 +48,9 @@ class ForwardDispatcher(context: Context) {
         val targets = store.observeAll().first().associateBy { it.id }
         val matched = mutableListOf<String>()
         val targetIds = LinkedHashSet<Long>()
+        val now = System.currentTimeMillis()
         for (rule in rules) {
-            if (!rule.enabled || !rule.matches(sender, body, simLabel)) continue
+            if (!rule.enabled || !rule.matches(sender, body, simLabel, now)) continue
             matched += rule.name
             rule.targetIds().forEach { id ->
                 if (targets[id]?.enabled == true) targetIds.add(id)
@@ -76,10 +79,11 @@ class ForwardDispatcher(context: Context) {
 
         val rules = db.ruleDao().observeAll().first()
         val targets = store.observeAll().first().associateBy { it.id }
+        val now = System.currentTimeMillis()
         val targetIds = LinkedHashSet<Long>()
         for (rule in rules) {
             if (!rule.enabled) continue
-            if (rule.matches(sender, body, simLabel)) {
+            if (rule.matches(sender, body, simLabel, now)) {
                 rule.targetIds().forEach { id ->
                     if (targets[id]?.enabled == true) targetIds.add(id)
                 }
@@ -89,7 +93,6 @@ class ForwardDispatcher(context: Context) {
         if (onlyTargetIds.isNotEmpty()) targetIds.retainAll(onlyTargetIds)
         if (targetIds.isEmpty()) return DispatchOutcome.Done
 
-        val now = System.currentTimeMillis()
         if (prefs.isQuietNow(now)) return DispatchOutcome.DeferredQuiet
         if (!isRetry) {
             if (prefs.isDuplicate(sender, body, now)) return DispatchOutcome.Done

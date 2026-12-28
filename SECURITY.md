@@ -17,7 +17,7 @@ We will acknowledge within 72 hours and aim to publish a fix within 14 days, wit
 
 ## Security design
 
-- All SMTP passwords, bot secrets and device keys are encrypted at rest with Android Keystore AES-256-GCM (`SecretBox`).
+- All SMTP passwords, WeCom App secrets, PushDeer PushKeys, bot secrets and device keys are encrypted at rest with Android Keystore AES-256-GCM (`SecretBox`).
 - `android:allowBackup="false"` prevents secrets from entering cloud backups.
 - Configuration exports redact passwords, bot secrets, sensitive Webhook URL query parameters and authentication headers.
 - `SmsReceiver` requires `android.permission.BROADCAST_SMS`, preventing forged broadcasts from third-party apps.

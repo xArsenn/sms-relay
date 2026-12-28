@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,7 +41,8 @@ fun SettingsScreen(
     onExportConfig: () -> Unit,
     onImportConfig: (String) -> Unit,
     onStatusAction: (StatusAction) -> Unit,
-    onCheckStatus: ((List<StatusCheck>) -> Unit) -> Unit
+    onCheckStatus: ((List<StatusCheck>) -> Unit) -> Unit,
+    onAppearanceChanged: () -> Unit
 ) {
     var master by remember { mutableStateOf(preferences.masterEnabled) }
     var includeBody by remember { mutableStateOf(preferences.includeBody) }
@@ -55,6 +57,15 @@ fun SettingsScreen(
     var messageTemplate by remember { mutableStateOf(preferences.messageTemplate) }
     var whitelistEnabled by remember { mutableStateOf(preferences.whitelistEnabled) }
     var whitelistText by remember { mutableStateOf(preferences.whitelistText) }
+    var blacklistEnabled by remember { mutableStateOf(preferences.blacklistEnabled) }
+    var blacklistText by remember { mutableStateOf(preferences.blacklistText) }
+    var forwardMissedCalls by remember { mutableStateOf(preferences.forwardMissedCalls) }
+    var lowBatteryEnabled by remember { mutableStateOf(preferences.lowBatteryEnabled) }
+    var lowBatteryThreshold by remember { mutableStateOf(preferences.lowBatteryThreshold.toString()) }
+    var lowBatteryCooldown by remember { mutableStateOf(preferences.lowBatteryCooldownMinutes.toString()) }
+    var notifyOnBoot by remember { mutableStateOf(preferences.notifyOnBoot) }
+    var language by remember { mutableStateOf(preferences.language) }
+    var themeMode by remember { mutableStateOf(preferences.themeMode) }
     var maskCode by remember { mutableStateOf(preferences.maskVerificationCode) }
     var customMaskRules by remember { mutableStateOf(preferences.customMaskRules) }
     var logRetentionDays by remember { mutableStateOf(preferences.logRetentionDays.toString()) }
@@ -70,38 +81,80 @@ fun SettingsScreen(
     ) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                SwitchRow("总开关", "关闭后不再转发任何短信", master) { checked ->
-                    master = checked
-                    preferences.masterEnabled = checked
+                Text(tr("外观与语言", "Appearance & Language"), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(tr("界面语言", "App language"), style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("SYSTEM" to tr("跟随系统", "System"), "ZH" to "中文", "EN" to "English").forEach { (value, label) ->
+                        FilterChip(
+                            selected = language == value,
+                            onClick = {
+                                language = value
+                                preferences.language = value
+                                onAppearanceChanged()
+                            },
+                            label = { Text(label) }
+                        )
+                    }
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(tr("主题模式", "Theme"), style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "SYSTEM" to tr("跟随系统", "System"),
+                        "LIGHT" to tr("浅色", "Light"),
+                        "DARK" to tr("深色", "Dark")
+                    ).forEach { (value, label) ->
+                        FilterChip(
+                            selected = themeMode == value,
+                            onClick = {
+                                themeMode = value
+                                preferences.themeMode = value
+                                onAppearanceChanged()
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                SwitchRow(
+                    tr("总开关", "Master switch"),
+                    tr("关闭后不再转发任何消息", "Disable all forwarding when off"),
+                    master
+                ) { checked -> master = checked; preferences.masterEnabled = checked }
                 Spacer(Modifier.height(12.dp))
-                SwitchRow("转发短信正文", "关闭后只转发发件人、时间和设备名", includeBody) { checked ->
-                    includeBody = checked
-                    preferences.includeBody = checked
-                }
+                SwitchRow(
+                    tr("转发短信正文", "Forward message body"),
+                    tr("关闭后只转发发件人、时间和设备名", "Forward sender, time and device name only"),
+                    includeBody
+                ) { checked -> includeBody = checked; preferences.includeBody = checked }
                 Spacer(Modifier.height(12.dp))
-                SwitchRow("仅 Wi-Fi 下转发", "节省移动流量，需要网络就绪", wifiOnly) { checked ->
-                    wifiOnly = checked
-                    preferences.wifiOnly = checked
-                }
+                SwitchRow(
+                    tr("仅 Wi-Fi 下转发", "Wi-Fi only"),
+                    tr("节省移动流量，需要网络就绪", "Save mobile data; requires an unmetered network"),
+                    wifiOnly
+                ) { checked -> wifiOnly = checked; preferences.wifiOnly = checked }
                 Spacer(Modifier.height(12.dp))
-                SwitchRow("转发失败通知", "通道出错时弹出通知，可到日志页重发", notifyOnFailure) { checked ->
-                    notifyOnFailure = checked
-                    preferences.notifyOnFailure = checked
-                }
+                SwitchRow(
+                    tr("转发失败通知", "Failure notification"),
+                    tr("通道出错时弹出通知，可到日志页重发", "Notify on channel errors; resend from Logs"),
+                    notifyOnFailure
+                ) { checked -> notifyOnFailure = checked; preferences.notifyOnFailure = checked }
                 Spacer(Modifier.height(12.dp))
-                SwitchRow("应用锁", "打开或切回应用时验证指纹 / 锁屏密码", appLock) { checked ->
-                    appLock = checked
-                    preferences.appLockEnabled = checked
-                }
+                SwitchRow(
+                    tr("应用锁", "App lock"),
+                    tr("打开或切回应用时验证指纹 / 锁屏密码", "Require fingerprint or device credential on launch"),
+                    appLock
+                ) { checked -> appLock = checked; preferences.appLockEnabled = checked }
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = deviceLabel,
-                    onValueChange = {
-                        deviceLabel = it
-                        preferences.deviceLabel = it
-                    },
-                    label = { Text("设备备注（出现在转发消息中）") },
+                    onValueChange = { deviceLabel = it; preferences.deviceLabel = it },
+                    label = { Text(tr("设备备注（出现在转发消息中）", "Device label (shown in forwarded messages)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -110,26 +163,76 @@ fun SettingsScreen(
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("免打扰与限流", style = MaterialTheme.typography.titleMedium)
+                Text(tr("设备事件转发", "Device event forwarding"), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                SwitchRow("免打扰时段", "时段内暂缓转发，结束后自动补发", quietEnabled) { checked ->
-                    quietEnabled = checked
-                    preferences.quietEnabled = checked
+                SwitchRow(
+                    tr("转发未接来电", "Forward missed calls"),
+                    tr("需要授予通话记录权限，自动去重", "Requires Call Log permission; duplicates are filtered"),
+                    forwardMissedCalls
+                ) { checked -> forwardMissedCalls = checked; preferences.forwardMissedCalls = checked }
+                Spacer(Modifier.height(12.dp))
+                SwitchRow(
+                    tr("低电量提醒", "Low battery alert"),
+                    tr("备用机电量过低时发送预警，防止失联", "Alert when the spare phone battery runs low"),
+                    lowBatteryEnabled
+                ) { checked -> lowBatteryEnabled = checked; preferences.lowBatteryEnabled = checked }
+                if (lowBatteryEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = lowBatteryThreshold,
+                            onValueChange = {
+                                lowBatteryThreshold = it
+                                it.toIntOrNull()?.let { n -> preferences.lowBatteryThreshold = n }
+                            },
+                            label = { Text(tr("阈值 % (5-90)", "Threshold % (5-90)")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = lowBatteryCooldown,
+                            onValueChange = {
+                                lowBatteryCooldown = it
+                                it.toIntOrNull()?.let { n -> preferences.lowBatteryCooldownMinutes = n }
+                            },
+                            label = { Text(tr("冷却分钟", "Cooldown (min)")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
+                Spacer(Modifier.height(12.dp))
+                SwitchRow(
+                    tr("开机通知", "Boot notification"),
+                    tr("设备重启后发送一条恢复通知", "Send a notice after the device boots"),
+                    notifyOnBoot
+                ) { checked -> notifyOnBoot = checked; preferences.notifyOnBoot = checked }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(tr("免打扰与限流", "Quiet hours & rate limit"), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                SwitchRow(
+                    tr("免打扰时段", "Quiet hours"),
+                    tr("时段内暂缓转发，结束后自动补发", "Defer forwarding and resend after quiet hours"),
+                    quietEnabled
+                ) { checked -> quietEnabled = checked; preferences.quietEnabled = checked }
                 if (quietEnabled) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = quietStart,
                             onValueChange = { quietStart = it; preferences.quietStart = it },
-                            label = { Text("开始 HH:mm") },
+                            label = { Text(tr("开始 HH:mm", "Start HH:mm")) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = quietEnd,
                             onValueChange = { quietEnd = it; preferences.quietEnd = it },
-                            label = { Text("结束 HH:mm") },
+                            label = { Text(tr("结束 HH:mm", "End HH:mm")) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -142,7 +245,7 @@ fun SettingsScreen(
                         hourlyLimit = it
                         it.toIntOrNull()?.let { n -> preferences.hourlyLimit = n.coerceAtLeast(0) }
                     },
-                    label = { Text("每小时转发上限（0 = 不限）") },
+                    label = { Text(tr("每小时转发上限（0 = 不限）", "Hourly limit (0 = unlimited)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -153,7 +256,7 @@ fun SettingsScreen(
                         dedupSeconds = it
                         it.toIntOrNull()?.let { n -> preferences.dedupSeconds = n.coerceAtLeast(1) }
                     },
-                    label = { Text("去重时间窗口（秒，防重复投递）") },
+                    label = { Text(tr("去重时间窗口（秒，防重复投递）", "Deduplication window (seconds)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -162,51 +265,75 @@ fun SettingsScreen(
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("内容与过滤", style = MaterialTheme.typography.titleMedium)
+                Text(tr("内容与过滤", "Content & filters"), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = messageTemplate,
                     onValueChange = { messageTemplate = it; preferences.messageTemplate = it },
-                    label = { Text("全局消息模板") },
-                    supportingText = { Text("可用变量：{sender} {body} {time} {device} {sim}") },
+                    label = { Text(tr("全局消息模板", "Global message template")) },
+                    supportingText = { Text(tr("可用变量：{sender} {body} {time} {device} {sim}",
+                        "Variables: {sender} {body} {time} {device} {sim}")) },
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
-                SwitchRow("发件人白名单", "只转发包含下列关键字的发件人", whitelistEnabled) { checked ->
-                    whitelistEnabled = checked
-                    preferences.whitelistEnabled = checked
-                }
+                SwitchRow(
+                    tr("发件人白名单", "Sender whitelist"),
+                    tr("只转发包含下列关键字的发件人", "Only forward senders containing these keywords"),
+                    whitelistEnabled
+                ) { checked -> whitelistEnabled = checked; preferences.whitelistEnabled = checked }
                 if (whitelistEnabled) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = whitelistText,
                         onValueChange = { whitelistText = it; preferences.whitelistText = it },
-                        label = { Text("白名单关键字（每行或逗号分隔）") },
-                        supportingText = { Text("如 10086、银行、快递，留空表示不限") },
+                        label = { Text(tr("白名单关键字（每行或逗号分隔）", "Allowed keywords (line or comma separated)")) },
+                        supportingText = { Text(tr("如 10086、银行、快递，留空表示不限",
+                            "e.g. 10086, bank, courier; blank means all")) },
                         singleLine = false,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                SwitchRow("验证码自动打码", "将短信中的 4~8 位验证码替换为 *，防止验证码泄露到群里", maskCode) { checked ->
-                    maskCode = checked
-                    preferences.maskVerificationCode = checked
+                SwitchRow(
+                    tr("发件人黑名单", "Sender blacklist"),
+                    tr("命中任意关键字直接丢弃，优先级高于白名单与规则", "Drop matching senders before rules and whitelist"),
+                    blacklistEnabled
+                ) { checked -> blacklistEnabled = checked; preferences.blacklistEnabled = checked }
+                if (blacklistEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = blacklistText,
+                        onValueChange = { blacklistText = it; preferences.blacklistText = it },
+                        label = { Text(tr("黑名单关键字（每行或逗号分隔）", "Blocked keywords (line or comma separated)")) },
+                        supportingText = { Text(tr("如 1069、广告、退订", "e.g. 1069, ads, unsubscribe")) },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
+                Spacer(Modifier.height(10.dp))
+                SwitchRow(
+                    tr("验证码自动打码", "Mask verification codes"),
+                    tr("将短信中的 4~8 位验证码替换为 *，防止验证码泄露到群里",
+                        "Replace 4-8 digit OTPs with * before forwarding"),
+                    maskCode
+                ) { checked -> maskCode = checked; preferences.maskVerificationCode = checked }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = customMaskRules,
                     onValueChange = { customMaskRules = it; preferences.customMaskRules = it },
-                    label = { Text("自定义脱敏规则（每行 正则=>替换文本）") },
-                    supportingText = { Text("例：\\d{17}[\\dX]=>身份证已打码") },
+                    label = { Text(tr("自定义脱敏规则（每行 正则=>替换文本）", "Custom redaction (regex=>replacement per line)")) },
+                    supportingText = { Text(tr("例：\\d{17}[\\dX]=>身份证已打码", "e.g. \\\\d{17}[\\\\dX]=>ID redacted")) },
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
-                SwitchRow("日志不保存正文", "关闭后日志只保留发件人与摘要，重发功能不可用", storeBodyInLogs.not()) { hide ->
-                    storeBodyInLogs = !hide
-                    preferences.storeBodyInLogs = !hide
-                }
+                SwitchRow(
+                    tr("日志不保存正文", "Do not store bodies in logs"),
+                    tr("关闭后日志只保留发件人与摘要，重发功能不可用",
+                        "Keep only sender and preview; disables resend"),
+                    storeBodyInLogs.not()
+                ) { hide -> storeBodyInLogs = !hide; preferences.storeBodyInLogs = !hide }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = logRetentionDays,
@@ -214,7 +341,8 @@ fun SettingsScreen(
                         logRetentionDays = it
                         it.toIntOrNull()?.let { n -> preferences.logRetentionDays = n.coerceAtLeast(0) }
                     },
-                    label = { Text("日志保留天数（0 = 不自动清理，上限 500 条）") },
+                    label = { Text(tr("日志保留天数（0 = 不自动清理，上限 500 条）",
+                        "Log retention days (0 = keep all, max 500 entries)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -223,20 +351,23 @@ fun SettingsScreen(
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("配置备份", style = MaterialTheme.typography.titleMedium)
+                Text(tr("配置备份", "Backup & restore"), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "导出的 JSON 会脱敏密码、机器人密钥、Webhook URL 中的 key/token 参数及认证请求头；导入同名通道时会保留本机原有密钥。",
+                    tr(
+                        "导出的 JSON 会脱敏密码、机器人密钥、Webhook URL 中的 key/token 参数及认证请求头；导入同名通道时会保留本机原有密钥。",
+                        "Exported JSON redacts passwords, bot secrets, URL key/token query parameters and auth headers. Importing keeps existing local secrets for matching targets."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onExportConfig, modifier = Modifier.weight(1f)) {
-                        Text("导出配置")
+                        Text(tr("导出配置", "Export"))
                     }
                     OutlinedButton(onClick = { showImport = true }, modifier = Modifier.weight(1f)) {
-                        Text("导入配置")
+                        Text(tr("导入配置", "Import"))
                     }
                 }
             }
@@ -244,10 +375,10 @@ fun SettingsScreen(
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("运行状态自检", style = MaterialTheme.typography.titleMedium)
+                Text(tr("运行状态自检", "Diagnostics"), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { onCheckStatus { statusChecks = it } }, modifier = Modifier.fillMaxWidth()) {
-                    Text("立即检查转发链路")
+                    Text(tr("立即检查转发链路", "Check forwarding chain"))
                 }
                 statusChecks.forEach { item ->
                     Spacer(Modifier.height(8.dp))
@@ -262,7 +393,9 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (item.action != null) {
-                            TextButton(onClick = { onStatusAction(item.action) }) { Text("去设置") }
+                            TextButton(onClick = { onStatusAction(item.action) }) {
+                                Text(tr("去设置", "Fix"))
+                            }
                         }
                     }
                 }
@@ -271,29 +404,40 @@ fun SettingsScreen(
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("权限与保活", style = MaterialTheme.typography.titleMedium)
+                Text(tr("权限与保活", "Permissions & battery"), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (smsPermissionGranted) "短信读取权限：已授予" else "短信读取权限：未授予，无法接收短信",
+                    if (smsPermissionGranted)
+                        tr("短信读取权限：已授予", "SMS permission: granted")
+                    else
+                        tr("短信读取权限：未授予，无法接收短信", "SMS permission: denied"),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (!smsPermissionGranted) {
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = onRequestSmsPermission) { Text("授予短信权限") }
+                    Button(onClick = onRequestSmsPermission) { Text(tr("授予短信权限", "Grant SMS permission")) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "国产 Rom 的省电策略可能拦截后台广播，建议将本应用加入电池优化白名单，并允许后台运行与自启动。",
+                    tr(
+                        "国产 Rom 的省电策略可能拦截后台广播，建议将本应用加入电池优化白名单，并允许后台运行与自启动。",
+                        "Aggressive battery optimizers may block background broadcasts. Add this app to the battery optimization allowlist and enable auto-start."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = onRequestBatteryOptimization) { Text("申请忽略电池优化") }
+                Button(onClick = onRequestBatteryOptimization) {
+                    Text(tr("申请忽略电池优化", "Ignore battery optimization"))
+                }
             }
         }
 
         Text(
-            "隐私说明：短信内容仅在本地处理并发送到你自己配置的邮箱 / 群机器人，不经过任何第三方中转服务器。SMTP 密码与机器人密钥使用 Android Keystore (AES-256-GCM) 加密后保存在本机。",
+            tr(
+                "隐私说明：短信内容仅在本地处理并发送到你自己配置的邮箱 / 群机器人，不经过任何第三方中转服务器。SMTP 密码与机器人密钥使用 Android Keystore (AES-256-GCM) 加密后保存在本机。",
+                "Privacy: messages are processed locally and sent only to your configured destinations. Secrets are encrypted with Android Keystore (AES-256-GCM) on device."
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -302,12 +446,12 @@ fun SettingsScreen(
     if (showImport) {
         AlertDialog(
             onDismissRequest = { showImport = false },
-            title = { Text("导入配置") },
+            title = { Text(tr("导入配置", "Import configuration")) },
             text = {
                 OutlinedTextField(
                     value = importText,
                     onValueChange = { importText = it },
-                    label = { Text("粘贴导出的 JSON 配置") },
+                    label = { Text(tr("粘贴导出的 JSON 配置", "Paste exported JSON")) },
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -317,9 +461,9 @@ fun SettingsScreen(
                     onImportConfig(importText)
                     importText = ""
                     showImport = false
-                }) { Text("导入") }
+                }) { Text(tr("导入", "Import")) }
             },
-            dismissButton = { TextButton(onClick = { showImport = false }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { showImport = false }) { Text(tr("取消", "Cancel")) } }
         )
     }
 }

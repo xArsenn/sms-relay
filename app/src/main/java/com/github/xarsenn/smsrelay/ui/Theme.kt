@@ -7,9 +7,17 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 
 @Composable
-fun SmsRelayTheme(content: @Composable () -> Unit) {
+fun SmsRelayTheme(
+    themeMode: String = "SYSTEM",
+    content: @Composable () -> Unit
+) {
+    val dark = when (themeMode) {
+        "LIGHT" -> false
+        "DARK" -> true
+        else -> isSystemInDarkTheme()
+    }
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(),
+        colorScheme = if (dark) darkColorScheme() else lightColorScheme(),
         content = content
     )
 }

@@ -39,9 +39,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.xarsenn.smsrelay.data.RuleEntity
+import com.github.xarsenn.smsrelay.data.RuleLogic
 import com.github.xarsenn.smsrelay.data.RuleMode
 import com.github.xarsenn.smsrelay.data.TargetEntity
 import org.json.JSONArray
+
+private data class RulePreset(
+    val name: String,
+    val bodyPattern: String,
+    val excludePattern: String = "",
+    val groupName: String = ""
+)
+
+private val RULE_PRESETS = listOf(
+    RulePreset("验证码", "(验证码|校验码|动态码|\\b\\d{6}\\b)", "退订|广告|营销", "验证码"),
+    RulePreset("银行", "(银行|账户|余额|转账|扣款|消费|信用卡)", "广告|活动推荐", "金融"),
+    RulePreset("物流", "(快递|物流|运单|派送|取件|菜鸟|顺丰)", "广告|评价有礼", "物流")
+)
+
+private val WEEKDAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "日")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,7 +78,7 @@ fun RulesScreen(
             ExtendedFloatingActionButton(onClick = {
                 editing = null
                 showEditor = true
-            }) { Text("新建规则") }
+            }) { Text(tr("新建规则", "New rule")) }
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -71,14 +87,14 @@ fun RulesScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 OutlinedButton(onClick = { showDryRun = true }, modifier = Modifier.weight(1f)) {
-                    Text("规则试跑")
+                    Text(tr("规则试跑", "Dry run"))
                 }
                 Button(onClick = onSimulate, modifier = Modifier.weight(1f)) {
-                    Text("模拟测试短信")
+                    Text(tr("模拟测试短信", "Simulate SMS"))
                 }
             }
             Text(
-                "规则按优先级从小到大依次匹配，可选正则或包含模式；「命中即停」可阻止后续规则继续转发。",
+                "规则按优先级从小到大依次匹配，支持正则/包含、排除关键字、AND/OR 组合、生效时段与星期、分组管理；「命中即停」可阻止后续规则继续转发。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
@@ -99,8 +115,12 @@ fun RulesScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 buildString {
+                                    if (rule.groupName.isNotBlank()) append("分组：${rule.groupName} · ")
                                     append(RuleMode.labels[rule.matchMode] ?: "正则匹配")
                                     append(" · 优先级 ${rule.priority}")
+                                    if (rule.senderPattern.isNotBlank() && rule.bodyPattern.isNotBlank()) {
+                                        append(" · ${RuleLogic.labels[rule.matchLogic] ?: "且"}")
+                                    }
                                     if (rule.simPattern.isNotBlank()) append(" · ${rule.simPattern}")
                                     if (rule.stopOnMatch) append(" · 命中即停")
                                 },
@@ -117,6 +137,27 @@ fun RulesScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
+                            if (rule.excludePattern.isNotBlank()) {
+                                Text(
+                                    "排除：${rule.excludePattern}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            val schedule = buildString {
+                                if (rule.timeStart.isNotBlank() && rule.timeEnd.isNotBlank()) {
+                                    append("${rule.timeStart}-${rule.timeEnd}")
+                                }
+                                val days = com.github.xarsenn.smsrelay.data.RuleSchedule.parseWeekdays(rule.weekdays)
+                                if (days.isNotEmpty()) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("周${days.sorted().joinToString("") { WEEKDAY_LABELS[it - 1] }}")
+                                }
+                            }
+                            if (schedule.isNotBlank()) {
+                                Text("生效时间：$schedule", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             val targetNames = rule.targetIds().mapNotNull { id ->
                                 targets.firstOrNull { it.id == id }?.name
                             }
@@ -130,8 +171,8 @@ fun RulesScreen(
                                 TextButton(onClick = {
                                     editing = rule
                                     showEditor = true
-                                }) { Text("编辑") }
-                                TextButton(onClick = { onDelete(rule) }) { Text("删除") }
+                                }) { Text(tr("编辑", "Edit")) }
+                                TextButton(onClick = { onDelete(rule) }) { Text(tr("删除", "Delete")) }
                             }
                         }
                     }
@@ -168,7 +209,7 @@ private fun DryRunDialog(
     var result by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("规则试跑（不会真的发送）") },
+        title = { Text(tr("规则试跑（不会真的发送）", "Rule dry run (no messages sent)")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = sender, onValueChange = { sender = it },
@@ -189,14 +230,14 @@ private fun DryRunDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = { onPreview(sender, body, sim) { result = it } },
-                    modifier = Modifier.fillMaxWidth()) { Text("计算命中结果") }
+                    modifier = Modifier.fillMaxWidth()) { Text(tr("计算命中结果", "Evaluate matches")) }
                 if (result.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(result, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("关闭", "Close")) } }
     )
 }
 
@@ -211,36 +252,80 @@ private fun RuleEditorDialog(
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var sender by remember { mutableStateOf(initial?.senderPattern ?: "") }
     var body by remember { mutableStateOf(initial?.bodyPattern ?: "") }
+    var exclude by remember { mutableStateOf(initial?.excludePattern ?: "") }
+    var matchLogic by remember { mutableStateOf(initial?.matchLogic ?: RuleLogic.AND) }
     var selected by remember { mutableStateOf(initial?.targetIds()?.toSet() ?: emptySet<Long>()) }
     var enabled by remember { mutableStateOf(initial?.enabled ?: true) }
     var matchMode by remember { mutableStateOf(initial?.matchMode ?: RuleMode.REGEX) }
     var priority by remember { mutableStateOf((initial?.priority ?: 100).toString()) }
     var stopOnMatch by remember { mutableStateOf(initial?.stopOnMatch ?: false) }
     var simPattern by remember { mutableStateOf(initial?.simPattern ?: "") }
+    var timeStart by remember { mutableStateOf(initial?.timeStart ?: "") }
+    var timeEnd by remember { mutableStateOf(initial?.timeEnd ?: "") }
+    var weekdays by remember { mutableStateOf(initial?.weekdays ?: "") }
+    var groupName by remember { mutableStateOf(initial?.groupName ?: "") }
 
     val senderInvalid = matchMode == RuleMode.REGEX && sender.isNotBlank() &&
         runCatching { Regex(sender) }.isFailure
     val bodyInvalid = matchMode == RuleMode.REGEX && body.isNotBlank() &&
         runCatching { Regex(body) }.isFailure
+    val excludeInvalid = matchMode == RuleMode.REGEX && exclude.isNotBlank() &&
+        runCatching { Regex(exclude) }.isFailure
     val priorityInvalid = priority.toIntOrNull() == null
+    val selectedDays = com.github.xarsenn.smsrelay.data.RuleSchedule.parseWeekdays(weekdays)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "新建规则" else "编辑规则") },
+        title = { Text(if (initial == null) tr("新建规则", "New rule") else tr("编辑规则", "Edit rule")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(tr("一键套用模板：", "Quick presets:"), style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RULE_PRESETS.forEach { preset ->
+                        FilterChip(
+                            selected = body == preset.bodyPattern && groupName == preset.groupName,
+                            onClick = {
+                                name = preset.name
+                                body = preset.bodyPattern
+                                exclude = preset.excludePattern
+                                groupName = preset.groupName
+                                matchMode = RuleMode.REGEX
+                            },
+                            label = { Text(preset.name) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
-                    label = { Text("规则名称") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    label = { Text(tr("规则名称", "Rule name")) }, singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
-                Text("匹配方式：", style = MaterialTheme.typography.labelMedium)
+                OutlinedTextField(
+                    value = groupName, onValueChange = { groupName = it },
+                    label = { Text(tr("分组（可选，便于归类规则）", "Group (optional)")) }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(tr("匹配方式：", "Match mode:"), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(RuleMode.REGEX, RuleMode.CONTAINS).forEach { mode ->
                         FilterChip(
                             selected = matchMode == mode,
                             onClick = { matchMode = mode },
                             label = { Text(RuleMode.labels[mode] ?: mode) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(tr("发件人与正文组合：", "Sender / body logic:"), style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(RuleLogic.AND, RuleLogic.OR).forEach { logic ->
+                        FilterChip(
+                            selected = matchLogic == logic,
+                            onClick = { matchLogic = logic },
+                            label = { Text(RuleLogic.labels[logic] ?: logic) }
                         )
                     }
                 }
@@ -264,6 +349,15 @@ private fun RuleEditorDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    value = exclude, onValueChange = { exclude = it },
+                    label = {
+                        Text(if (matchMode == RuleMode.CONTAINS) "排除关键字（命中则不转发）" else "排除正则（命中则不转发）")
+                    },
+                    supportingText = if (excludeInvalid) ({ Text("正则表达式不合法") }) else null,
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
                     value = priority, onValueChange = { priority = it },
                     label = { Text("优先级（数字越小越先执行）") },
                     supportingText = if (priorityInvalid) ({ Text("请输入整数") }) else null,
@@ -275,13 +369,40 @@ private fun RuleEditorDialog(
                     label = { Text("SIM 卡条件（如 卡 1，多个用逗号分隔，留空=不限）") },
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(10.dp))
+                Text("单规则生效时段（留空=全天，支持跨午夜）：", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = timeStart, onValueChange = { timeStart = it },
+                        label = { Text("开始 HH:mm") }, singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = timeEnd, onValueChange = { timeEnd = it },
+                        label = { Text("结束 HH:mm") }, singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("生效星期（不选=每天）：", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    WEEKDAY_LABELS.forEachIndexed { idx, label ->
+                        val day = idx + 1
+                        FilterChip(
+                            selected = day in selectedDays,
+                            onClick = {
+                                val next = if (day in selectedDays) selectedDays - day else selectedDays + day
+                                weekdays = next.sorted().joinToString(",")
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = stopOnMatch, onCheckedChange = { stopOnMatch = it })
-                    Text("命中即停（不再检查后续规则）")
+                    Text(tr("命中即停（不再检查后续规则）", "Stop on match (skip later rules)"))
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("转发到以下通道：", style = MaterialTheme.typography.labelLarge)
+                Text(tr("转发到以下通道：", "Forward via:"), style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(4.dp))
                 if (targets.isEmpty()) {
                     Text("还没有配置通道，请先在「通道」页添加一个。", style = MaterialTheme.typography.bodySmall)
@@ -302,13 +423,13 @@ private fun RuleEditorDialog(
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = enabled, onCheckedChange = { enabled = it })
-                    Text("启用此规则")
+                    Text(tr("启用此规则", "Enable this rule"))
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = !senderInvalid && !bodyInvalid && !priorityInvalid,
+                enabled = !senderInvalid && !bodyInvalid && !excludeInvalid && !priorityInvalid,
                 onClick = {
                     onSave(
                         RuleEntity(
@@ -316,17 +437,23 @@ private fun RuleEditorDialog(
                             name = name.ifBlank { "未命名规则" },
                             senderPattern = sender.trim(),
                             bodyPattern = body.trim(),
+                            excludePattern = exclude.trim(),
+                            matchLogic = matchLogic,
                             targetIdsJson = JSONArray(selected.toList()).toString(),
                             enabled = enabled,
                             matchMode = matchMode,
                             priority = priority.toIntOrNull() ?: 100,
                             stopOnMatch = stopOnMatch,
-                            simPattern = simPattern.trim()
+                            simPattern = simPattern.trim(),
+                            timeStart = timeStart.trim(),
+                            timeEnd = timeEnd.trim(),
+                            weekdays = weekdays.trim(),
+                            groupName = groupName.trim()
                         )
                     )
                 }
-            ) { Text("保存") }
+            ) { Text(tr("保存", "Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("取消", "Cancel")) } }
     )
 }

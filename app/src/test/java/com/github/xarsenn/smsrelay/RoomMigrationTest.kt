@@ -15,12 +15,12 @@ import java.sql.ResultSet
 class RoomMigrationTest {
 
     @Test
-    fun migrateV1ToV4PreservesDataAndProducesFinalSchema() {
+    fun migrateV1ToV5PreservesDataAndProducesFinalSchema() {
         DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
             createV1Schema(conn)
             insertV1Rows(conn)
 
-            applySteps(conn, 1, 4)
+            applySteps(conn, 1, 5)
 
             assertEquals(
                 listOf("id", "name", "type", "configJson", "enabled", "template", "payload_template"),
@@ -29,7 +29,8 @@ class RoomMigrationTest {
             assertEquals(
                 listOf(
                     "id", "name", "senderPattern", "bodyPattern", "targetIdsJson", "enabled",
-                    "match_mode", "priority", "stop_on_match", "sim_pattern"
+                    "match_mode", "priority", "stop_on_match", "sim_pattern",
+                    "exclude_pattern", "match_logic", "time_start", "time_end", "weekdays", "group_name"
                 ),
                 columns(conn, "rules")
             )
@@ -54,12 +55,18 @@ class RoomMigrationTest {
                 assertEquals("", rs.getString(2))
                 assertEquals("", rs.getString(3))
             }
-            querySingle(conn, "SELECT name, match_mode, priority, stop_on_match, sim_pattern FROM rules WHERE id = 1") { rs ->
+            querySingle(conn, "SELECT name, match_mode, priority, stop_on_match, sim_pattern, exclude_pattern, match_logic, time_start, time_end, weekdays, group_name FROM rules WHERE id = 1") { rs ->
                 assertEquals("验证码规则", rs.getString(1))
                 assertEquals("REGEX", rs.getString(2))
                 assertEquals(100, rs.getInt(3))
                 assertEquals(0, rs.getInt(4))
                 assertEquals("", rs.getString(5))
+                assertEquals("", rs.getString(6))
+                assertEquals("AND", rs.getString(7))
+                assertEquals("", rs.getString(8))
+                assertEquals("", rs.getString(9))
+                assertEquals("", rs.getString(10))
+                assertEquals("", rs.getString(11))
             }
             querySingle(conn, "SELECT target_id, body, sms_timestamp, sim_label FROM logs WHERE id = 1") { rs ->
                 assertEquals(0, rs.getInt(1))
@@ -133,7 +140,32 @@ class RoomMigrationTest {
                 assertEquals(0, rs.getLong(5))
                 assertEquals("[]", rs.getString(6))
             }
-            assertEquals(SmsRelayMigrations.DB_VERSION, 4)
+            assertEquals(SmsRelayMigrations.DB_VERSION, 5)
+        }
+    }
+
+    @Test
+    fun migrateV4ToV5PreservesRulesAndAddsAdvancedColumns() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+            applySteps(conn, 1, 4)
+            conn.createStatement().use { st ->
+                st.execute(
+                    "INSERT INTO rules (name, senderPattern, bodyPattern, targetIdsJson, enabled, match_mode, priority, stop_on_match, sim_pattern) " +
+                        "VALUES ('银行通知', '95588', '余额', '[1]', 1, 'CONTAINS', 5, 1, '卡 2')"
+                )
+            }
+            applySteps(conn, 4, 5)
+            querySingle(conn, "SELECT name, sim_pattern, exclude_pattern, match_logic, time_start, time_end, weekdays, group_name FROM rules") { rs ->
+                assertEquals("银行通知", rs.getString(1))
+                assertEquals("卡 2", rs.getString(2))
+                assertEquals("", rs.getString(3))
+                assertEquals("AND", rs.getString(4))
+                assertEquals("", rs.getString(5))
+                assertEquals("", rs.getString(6))
+                assertEquals("", rs.getString(7))
+                assertEquals("", rs.getString(8))
+            }
         }
     }
 
