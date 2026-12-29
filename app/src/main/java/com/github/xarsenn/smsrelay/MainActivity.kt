@@ -36,6 +36,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
@@ -128,6 +129,11 @@ class MainActivity : FragmentActivity() {
         runCatching { I18n.apply(this) }
         setContent {
             val vm: MainViewModel = viewModel(factory = MainViewModel.Factory(this))
+            // Compose 必须订阅 Flow 才能随数据库变化重组；直接读 StateFlow.value 不会触发重组。
+            val rules by vm.rules.collectAsState()
+            val targets by vm.targets.collectAsState()
+            val decryptError by vm.decryptError.collectAsState()
+            val logs by vm.logs.collectAsState()
             var appearanceVersion by remember { mutableIntStateOf(0) }
             var tab by remember { mutableIntStateOf(0) }
             var smsGranted by remember {
@@ -252,8 +258,8 @@ class MainActivity : FragmentActivity() {
                         Box(Modifier.padding(padding)) {
                             when (tab) {
                                 0 -> RulesScreen(
-                                    rules = vm.rules.value,
-                                    targets = vm.targets.value,
+                                    rules = rules,
+                                    targets = targets,
                                     onSave = vm::saveRule,
                                     onDelete = vm::deleteRule,
                                     onPreview = { sender, body, sim, onResult ->
@@ -265,8 +271,8 @@ class MainActivity : FragmentActivity() {
                                     }
                                 )
                                 1 -> TargetsScreen(
-                                    targets = vm.targets.value,
-                                    decryptError = vm.decryptError.value,
+                                    targets = targets,
+                                    decryptError = decryptError,
                                     onSave = vm::saveTarget,
                                     onDelete = vm::deleteTarget,
                                     onTest = { target ->
@@ -277,7 +283,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 )
                                 2 -> LogsScreen(
-                                    logs = vm.logs.value,
+                                    logs = logs,
                                     onClear = vm::clearLogs,
                                     onRetryPending = {
                                         vm.retryPending()

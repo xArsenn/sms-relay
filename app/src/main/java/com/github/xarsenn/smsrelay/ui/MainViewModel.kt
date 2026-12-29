@@ -25,14 +25,16 @@ class MainViewModel(private val db: SmsRelayDatabase, private val context: Conte
     private val store = TargetStore(context)
     val settingsVersion = mutableIntStateOf(0)
 
+    // 各界面直接读取 StateFlow.value（而非 collectAsState），必须使用 Eagerly
+    // 才会启动上游 Room Flow，否则列表永远停留在初始空值。
     val rules = db.ruleDao().observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val targets = store.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val decryptError = store.decryptError
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val logs = db.logDao().observeRecent(500)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun saveRule(rule: RuleEntity) = viewModelScope.launch {
         runCatching { db.ruleDao().upsert(rule) }
