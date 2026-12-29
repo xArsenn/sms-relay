@@ -164,15 +164,23 @@ object SmtpForwarder : MessageForwarder {
             if (resp.startsWith("504") || resp.startsWith("502")) {
                 // 服务器不认 PLAIN，继续尝试 LOGIN
             } else {
-                throw ForwardException("SMTP 认证失败: ${resp.take(200)}")
+                throw ForwardException(authFailureMessage(resp))
             }
         }
         if (tryLogin) {
             requireCode(command("AUTH LOGIN"), "334")
             requireCode(command(b64(username)), "334")
-            requireCode(command(b64(password)), "235")
+            val resp = command(b64(password))
+            if (!resp.startsWith("235")) throw ForwardException(authFailureMessage(resp))
             return
         }
         throw ForwardException("SMTP 不支持 AUTH PLAIN / LOGIN：${errors.joinToString("; ")}")
+    }
+
+    private fun authFailureMessage(resp: String): String = buildString {
+        append("SMTP 认证失败: ").append(resp.take(200))
+        if (resp.contains("535")) {
+            append("（腾讯企业邮 / QQ 邮箱需填写「客户端专用密码」或「授权码」，而不是网页登录密码）")
+        }
     }
 }
