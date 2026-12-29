@@ -106,6 +106,26 @@ class MainActivity : FragmentActivity() {
             StatusAction.CALL_LOG_PERMISSION -> requestCallLog()
             StatusAction.BATTERY_OPTIMIZATION -> requestBatteryOptimization()
             StatusAction.NOTIFICATION_PERMISSION -> requestNotifications()
+            StatusAction.MIUI_NOTIFICATION_SMS -> {
+                val opened = runCatching {
+                    startActivity(Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                        putExtra("extra_pkgname", packageName)
+                    })
+                }.isSuccess
+                if (!opened) {
+                    runCatching {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    }.onFailure {
+                        toast(tr("请到系统设置 → 应用管理 → 权限中开启「通知类短信」",
+                            "Enable notification SMS permission in system app settings"))
+                    }
+                }
+            }
             StatusAction.EXACT_ALARM -> {
                 if (Build.VERSION.SDK_INT >= 31) {
                     try {

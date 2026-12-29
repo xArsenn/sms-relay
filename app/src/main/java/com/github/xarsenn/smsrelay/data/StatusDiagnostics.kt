@@ -6,10 +6,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import androidx.core.content.ContextCompat
 
 enum class StatusAction {
-    SMS_PERMISSION, NOTIFICATION_PERMISSION, CALL_LOG_PERMISSION, BATTERY_OPTIMIZATION, EXACT_ALARM
+    SMS_PERMISSION, NOTIFICATION_PERMISSION, CALL_LOG_PERMISSION, BATTERY_OPTIMIZATION, EXACT_ALARM,
+    MIUI_NOTIFICATION_SMS
 }
 
 data class StatusCheck(
@@ -25,6 +27,20 @@ object StatusDiagnostics {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
+    /**
+     * MIUI 对带 miui.intent.SERVICE_NUMBER 标记的验证码/服务号短信会额外检查
+     * OP_READ_NOTIFICATION_SMS(10018)，未允许时直接跳过短信广播。非 MIUI 设备返回 true。
+     */
+    fun miuiNotificationSmsAllowed(context: Context): Boolean = runCatching {
+        val ops = context.getSystemService(Context.APP_OPS_SERVICE) ?: return true
+        val check = ops.javaClass.getMethod(
+            "checkOperation", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java
+        )
+        val mode = check.invoke(ops, 10018, Process.myUid(), context.packageName) as? Int ?: return true
+        // MODE_ALLOWED=0、MODE_DEFAULT=3 均可正常接收；MODE_IGNORED=1 表示被 MIUI 拦截
+        mode == 0 || mode == 3
+    }.getOrDefault(true)
+
     fun collect(
         context: Context,
         pendingCount: Int,
@@ -38,6 +54,13 @@ object StatusDiagnostics {
             "短信接收权限", smsOk,
             if (smsOk) "已授予，可以监听短信广播" else "未授予，无法接收短信",
             if (smsOk) null else StatusAction.SMS_PERMISSION
+        )
+
+        val miuiSmsOk = miuiNotificationSmsAllowed(context)
+        checks += StatusCheck(
+            "MIUI 通知类短信", miuiSmsOk,
+            if (miuiSmsOk) "验证码/服务号短信可正常接收" else "未允许，验证码短信会被 MIUI 拦截，请在应用权限中开启「通知类短信」",
+            if (miuiSmsOk) null else StatusAction.MIUI_NOTIFICATION_SMS
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
