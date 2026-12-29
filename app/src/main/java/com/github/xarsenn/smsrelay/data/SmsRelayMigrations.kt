@@ -9,6 +9,17 @@ package com.github.xarsenn.smsrelay.data
 object SmsRelayMigrations {
     const val DB_VERSION = 5
 
+    /**
+     * 新建数据库时的默认规则。
+     * Room 建表时所有非空 Kotlin 字段都是 NOT NULL 且没有 SQL DEFAULT，
+     * 因此 INSERT 必须为每一列显式赋值，否则首次安装即抛 SQLiteConstraintException。
+     */
+    const val DEFAULT_RULE_INSERT_SQL =
+        "INSERT INTO rules " +
+            "(name, sender_pattern, body_pattern, target_ids_json, enabled, match_mode, priority, stop_on_match, " +
+            "sim_pattern, exclude_pattern, match_logic, time_start, time_end, weekdays, group_name) " +
+            "VALUES ('转发全部短信', '', '', '[]', 1, 'REGEX', 100, 0, '', '', 'AND', '', '', '', '')"
+
     data class Step(val from: Int, val to: Int, val sql: List<String>)
 
     val MIGRATION_1_2 = listOf(

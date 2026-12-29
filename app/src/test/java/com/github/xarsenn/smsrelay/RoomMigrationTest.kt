@@ -169,6 +169,42 @@ class RoomMigrationTest {
         }
     }
 
+    /** 复现 Room 首次建库（onCreate）时的严格表结构：NOT NULL 列均无 SQL DEFAULT。 */
+    @Test
+    fun freshDatabaseDefaultRuleInsertSatisfiesAllNotNullColumns() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            conn.createStatement().use { st ->
+                st.execute(
+                    "CREATE TABLE rules (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "name TEXT NOT NULL, sender_pattern TEXT NOT NULL, body_pattern TEXT NOT NULL, " +
+                        "target_ids_json TEXT NOT NULL, enabled INTEGER NOT NULL, " +
+                        "match_mode TEXT NOT NULL, priority INTEGER NOT NULL, stop_on_match INTEGER NOT NULL, " +
+                        "sim_pattern TEXT NOT NULL, exclude_pattern TEXT NOT NULL, match_logic TEXT NOT NULL, " +
+                        "time_start TEXT NOT NULL, time_end TEXT NOT NULL, weekdays TEXT NOT NULL, " +
+                        "group_name TEXT NOT NULL)"
+                )
+            }
+            assertEquals(
+                listOf(
+                    "id", "name", "sender_pattern", "body_pattern", "target_ids_json", "enabled",
+                    "match_mode", "priority", "stop_on_match", "sim_pattern", "exclude_pattern",
+                    "match_logic", "time_start", "time_end", "weekdays", "group_name"
+                ),
+                columns(conn, "rules")
+            )
+            conn.createStatement().use { st ->
+                st.execute(SmsRelayMigrations.DEFAULT_RULE_INSERT_SQL)
+            }
+            querySingle(conn, "SELECT name, sim_pattern, match_logic, group_name FROM rules") { rs ->
+                assertEquals("转发全部短信", rs.getString(1))
+                assertEquals("", rs.getString(2))
+                assertEquals("AND", rs.getString(3))
+                assertEquals("", rs.getString(4))
+            }
+        }
+    }
+
     private fun applySteps(conn: Connection, from: Int, to: Int) {
         var version = from
         while (version < to) {

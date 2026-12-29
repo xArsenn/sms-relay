@@ -42,7 +42,8 @@ fun SettingsScreen(
     onImportConfig: (String) -> Unit,
     onStatusAction: (StatusAction) -> Unit,
     onCheckStatus: ((List<StatusCheck>) -> Unit) -> Unit,
-    onAppearanceChanged: () -> Unit
+    onAppearanceChanged: () -> Unit,
+    onCopyCrashLog: () -> Unit = {}
 ) {
     var master by remember { mutableStateOf(preferences.masterEnabled) }
     var includeBody by remember { mutableStateOf(preferences.includeBody) }
@@ -377,8 +378,13 @@ fun SettingsScreen(
             Column(Modifier.padding(16.dp)) {
                 Text(tr("运行状态自检", "Diagnostics"), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { onCheckStatus { statusChecks = it } }, modifier = Modifier.fillMaxWidth()) {
-                    Text(tr("立即检查转发链路", "Check forwarding chain"))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onCheckStatus { statusChecks = it } }, modifier = Modifier.weight(1f)) {
+                        Text(tr("立即检查转发链路", "Check forwarding chain"))
+                    }
+                    OutlinedButton(onClick = onCopyCrashLog, modifier = Modifier.weight(1f)) {
+                        Text(tr("复制崩溃日志", "Copy crash log"))
+                    }
                 }
                 statusChecks.forEach { item ->
                     Spacer(Modifier.height(8.dp))

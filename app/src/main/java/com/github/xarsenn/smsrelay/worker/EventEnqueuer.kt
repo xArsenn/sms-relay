@@ -25,18 +25,20 @@ object EventEnqueuer {
         if (!prefs.masterEnabled || prefs.isSenderBlocked(sender)) return
         if (body.isBlank()) return
 
-        PendingQueueDrainer(app).enqueue(sender, body.take(4000), timestamp, simLabel)
+        runCatching {
+            PendingQueueDrainer(app).enqueue(sender, body.take(4000), timestamp, simLabel)
 
-        val networkType = if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
-        val request = OneTimeWorkRequestBuilder<ForwardWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType).build())
-            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
-            .build()
-        val safeTag = tag.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(24)
-        WorkManager.getInstance(app).enqueueUniqueWork(
-            "smsrelay_${safeTag}_${timestamp}",
-            ExistingWorkPolicy.KEEP,
-            request
-        )
+            val networkType = if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+            val request = OneTimeWorkRequestBuilder<ForwardWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType).build())
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+                .build()
+            val safeTag = tag.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(24)
+            WorkManager.getInstance(app).enqueueUniqueWork(
+                "smsrelay_${safeTag}_${timestamp}",
+                ExistingWorkPolicy.KEEP,
+                request
+            )
+        }
     }
 }

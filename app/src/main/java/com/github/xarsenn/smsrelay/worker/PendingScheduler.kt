@@ -25,7 +25,7 @@ object PendingScheduler {
             }
         } catch (_: SecurityException) {
             // Android 12+ 未授予 SCHEDULE_EXACT_ALARM 时退化为非精确闹钟，仍会在免打扰结束后补发
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi) }
         }
     }
 

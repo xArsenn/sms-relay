@@ -23,8 +23,8 @@ class BootReceiver : BroadcastReceiver() {
             val pending = goAsync()
             CoroutineScope(Dispatchers.Default).launch {
                 try {
-                    DeviceEventMonitor.notifyBoot(context.applicationContext)
-                    MissedCallWatcher.check(context.applicationContext)
+                    runCatching { DeviceEventMonitor.notifyBoot(context.applicationContext) }
+                    runCatching { MissedCallWatcher.check(context.applicationContext) }
                 } finally {
                     pending.finish()
                 }

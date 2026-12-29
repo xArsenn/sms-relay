@@ -34,7 +34,7 @@ class TargetStore(context: Context) {
 
     private fun safeDecrypt(target: TargetEntity): TargetEntity = try {
         target.copy(configJson = box.decrypt(target.configJson))
-    } catch (e: SecretBox.DecryptException) {
+    } catch (e: Exception) {
         _decryptError.value = true
         target.copy(
             name = "${target.name}（密钥失效，请重新编辑）",

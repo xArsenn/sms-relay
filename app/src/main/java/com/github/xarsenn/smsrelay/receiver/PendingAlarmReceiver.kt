@@ -13,7 +13,7 @@ class PendingAlarmReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                PendingQueueDrainer(context.applicationContext).drain()
+                runCatching { PendingQueueDrainer(context.applicationContext).drain() }
             } finally {
                 pending.finish()
             }

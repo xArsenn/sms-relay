@@ -125,10 +125,98 @@ class MainActivity : FragmentActivity() {
             finish()
             return
         }
-        I18n.apply(this)
+        runCatching { I18n.apply(this) }
         setContent {
             val vm: MainViewModel = viewModel(factory = MainViewModel.Factory(this))
             var appearanceVersion by remember { mutableIntStateOf(0) }
+            var tab by remember { mutableIntStateOf(0) }
+            var smsGranted by remember {
+                mutableStateOf(
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECEIVE_SMS)
+                        == PackageManager.PERMISSION_GRANTED
+                )
+            }
+            val requestSms = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                smsGranted = granted
+                toast(if (granted) tr("短信权限已授予", "SMS permission granted")
+                else tr("未授予短信权限，无法自动转发", "SMS permission denied; forwarding disabled"))
+            }
+            val requestCallLog = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                toast(if (granted) tr("通话记录权限已授予", "Call log permission granted")
+                else tr("未授予通话记录权限，无法转发未接来电", "Call log permission denied"))
+            }
+            val requestNotifications = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+
+            LaunchedEffect(Unit) {
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    if (vm.preferences.forwardMissedCalls &&
+                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_CALL_LOG)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestCallLog.launch(Manifest.permission.READ_CALL_LOG)
+                    }
+                }
+            }
+
+            val appLockEnabled = vm.preferences.appLockEnabled && Build.VERSION.SDK_INT >= 28
+            var unlocked by remember { mutableStateOf(!appLockEnabled) }
+
+            DisposableEffect(appLockEnabled) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_STOP && appLockEnabled) unlocked = false
+                }
+                this@MainActivity.lifecycle.addObserver(observer)
+                onDispose { this@MainActivity.lifecycle.removeObserver(observer) }
+            }
+
+            LaunchedEffect(appLockEnabled, unlocked) {
+                if (!appLockEnabled || unlocked) return@LaunchedEffect
+                val executor = ContextCompat.getMainExecutor(this@MainActivity)
+                val prompt = BiometricPrompt(
+                    this@MainActivity,
+                    executor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            unlocked = true
+                        }
+
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                            val noCredential = errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL ||
+                                errorCode == BiometricPrompt.ERROR_HW_NOT_PRESENT
+                            if (noCredential) {
+                                unlocked = true
+                            } else {
+                                toast("${tr("解锁失败", "Unlock failed")}：$errString")
+                            }
+                        }
+                    }
+                )
+                val info = BiometricPrompt.PromptInfo.Builder()
+                    .setTitle(tr("解锁短信转发器", "Unlock SmsRelay"))
+                    .setSubtitle(tr("验证指纹或锁屏密码以查看转发日志", "Verify fingerprint or device credential"))
+                    .setAllowedAuthenticators(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    )
+                    .build()
+                runCatching { prompt.authenticate(info) }.onFailure {
+                    toast("${tr("解锁组件不可用", "Biometric unavailable")}：${it.message}")
+                    unlocked = true
+                }
+            }
+
             key(appearanceVersion) {
                 SmsRelayTheme(themeMode = Preferences(this@MainActivity).themeMode) {
                     val tabs = listOf(
@@ -137,78 +225,6 @@ class MainActivity : FragmentActivity() {
                         TabItem(tr("日志", "Logs"), Icons.Rounded.Notifications),
                         TabItem(tr("设置", "Settings"), Icons.Rounded.Settings)
                     )
-                    var tab by remember { mutableIntStateOf(0) }
-                    var smsGranted by remember {
-                        mutableStateOf(
-                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECEIVE_SMS)
-                                == PackageManager.PERMISSION_GRANTED
-                        )
-                    }
-                    val requestSms = rememberLauncherForActivityResult(
-                        ActivityResultContracts.RequestPermission()
-                    ) { granted ->
-                        smsGranted = granted
-                        toast(if (granted) tr("短信权限已授予", "SMS permission granted")
-                        else tr("未授予短信权限，无法自动转发", "SMS permission denied; forwarding disabled"))
-                    }
-                    val requestCallLog = rememberLauncherForActivityResult(
-                        ActivityResultContracts.RequestPermission()
-                    ) { granted ->
-                        toast(if (granted) tr("通话记录权限已授予", "Call log permission granted")
-                        else tr("未授予通话记录权限，无法转发未接来电", "Call log permission denied"))
-                    }
-                    val requestNotifications = rememberLauncherForActivityResult(
-                        ActivityResultContracts.RequestPermission()
-                    ) { }
-
-                    LaunchedEffect(Unit) {
-                        if (Build.VERSION.SDK_INT >= 33 &&
-                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS)
-                            != PackageManager.PERMISSION_GRANTED
-                        ) {
-                            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                        if (vm.preferences.forwardMissedCalls &&
-                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_CALL_LOG)
-                            != PackageManager.PERMISSION_GRANTED
-                        ) {
-                            requestCallLog.launch(Manifest.permission.READ_CALL_LOG)
-                        }
-                    }
-
-                    val appLockEnabled = vm.preferences.appLockEnabled && Build.VERSION.SDK_INT >= 28
-                    var unlocked by remember { mutableStateOf(!appLockEnabled) }
-
-                    DisposableEffect(Unit) {
-                        val observer = LifecycleEventObserver { _, event ->
-                            if (event == Lifecycle.Event.ON_STOP && appLockEnabled) unlocked = false
-                        }
-                        this@MainActivity.lifecycle.addObserver(observer)
-                        onDispose { this@MainActivity.lifecycle.removeObserver(observer) }
-                    }
-
-                    LaunchedEffect(appLockEnabled, unlocked) {
-                        if (!appLockEnabled || unlocked) return@LaunchedEffect
-                        val executor = ContextCompat.getMainExecutor(this@MainActivity)
-                        val prompt = BiometricPrompt(
-                            this@MainActivity,
-                            executor,
-                            object : BiometricPrompt.AuthenticationCallback() {
-                                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                                    unlocked = true
-                                }
-                            }
-                        )
-                        val info = BiometricPrompt.PromptInfo.Builder()
-                            .setTitle(tr("解锁短信转发器", "Unlock SmsRelay"))
-                            .setSubtitle(tr("验证指纹或锁屏密码以查看转发日志", "Verify fingerprint or device credential"))
-                            .setAllowedAuthenticators(
-                                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                            )
-                            .build()
-                        prompt.authenticate(info)
-                    }
 
                     if (!unlocked) {
                         Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
@@ -284,7 +300,10 @@ class MainActivity : FragmentActivity() {
                                         smsPermissionGranted = smsGranted,
                                         onRequestSmsPermission = { requestSms.launch(Manifest.permission.RECEIVE_SMS) },
                                         onRequestBatteryOptimization = ::requestBatteryOptimization,
-                                        onExportConfig = { exportConfigText(vm.exportConfig()) },
+                                        onExportConfig = {
+                                            runCatching { exportConfigText(vm.exportConfig()) }
+                                                .onFailure { toast("${tr("导出失败", "Export failed")}：${it.message}") }
+                                        },
                                         onImportConfig = { json ->
                                             vm.importConfig(json) { msg ->
                                                 toast(msg ?: tr("导入完成", "Import complete"))
@@ -307,6 +326,14 @@ class MainActivity : FragmentActivity() {
                                             I18n.apply(this@MainActivity)
                                             vm.settingsVersion.intValue++
                                             appearanceVersion++
+                                        },
+                                        onCopyCrashLog = {
+                                            val log = CrashLogger.read(this@MainActivity)
+                                            copyToClipboard(
+                                                "SmsRelay crash log",
+                                                log.ifBlank { tr("暂无崩溃记录", "No crash log yet") },
+                                                tr("崩溃日志已复制", "Crash log copied")
+                                            )
                                         }
                                     )
                                 }

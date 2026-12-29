@@ -19,10 +19,10 @@ object NotificationHelper {
     private const val NOTIFICATION_ID = 1001
     private const val RESULT_NOTIFICATION_ID = 1002
 
-    fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+    fun ensureChannel(context: Context) = runCatching {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return@runCatching
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@runCatching
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return@runCatching
         val channel = NotificationChannel(
             CHANNEL_ID,
             "转发失败提醒",
@@ -40,10 +40,10 @@ object NotificationHelper {
     private fun flags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 
-    fun notifyFailure(context: Context, targetName: String, sender: String, error: String, logId: Long = 0) {
-        if (!canNotify(context)) return
+    fun notifyFailure(context: Context, targetName: String, sender: String, error: String, logId: Long = 0) = runCatching {
+        if (!canNotify(context)) return@runCatching
         ensureChannel(context)
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@runCatching
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -65,10 +65,10 @@ object NotificationHelper {
         manager.notify(NOTIFICATION_ID, builder.build())
     }
 
-    fun notifySimple(context: Context, title: String, text: String) {
-        if (!canNotify(context)) return
+    fun notifySimple(context: Context, title: String, text: String) = runCatching {
+        if (!canNotify(context)) return@runCatching
         ensureChannel(context)
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@runCatching
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }

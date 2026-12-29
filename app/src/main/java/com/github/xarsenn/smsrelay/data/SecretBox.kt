@@ -17,9 +17,9 @@ class SecretBox {
 
     private val alias = "sms_relay_config_key"
 
-    private fun key(): SecretKey {
+    private fun key(): SecretKey = runCatching {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(alias, null) as? SecretKey)?.let { return@runCatching it }
         val spec = KeyGenParameterSpec.Builder(
             alias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
@@ -29,8 +29,8 @@ class SecretBox {
             .build()
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(spec)
-        return generator.generateKey()
-    }
+        generator.generateKey()
+    }.getOrElse { throw DecryptException("本机加密密钥不可用：${it.message}") }
 
     fun encrypt(plain: String): String {
         if (plain.isEmpty() || plain.startsWith(PREFIX)) return plain

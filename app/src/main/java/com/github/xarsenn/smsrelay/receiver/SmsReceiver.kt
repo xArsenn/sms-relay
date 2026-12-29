@@ -27,16 +27,18 @@ class SmsReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val appContext = context.applicationContext
-                val prefs = Preferences(appContext)
-                EventEnqueuer.enqueue(
-                    context = appContext,
-                    sender = sender,
-                    body = body,
-                    timestamp = timestamp,
-                    simLabel = prefs.simLabelFor(subId, slotIndex),
-                    tag = sender.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(24)
-                )
+                runCatching {
+                    val appContext = context.applicationContext
+                    val prefs = Preferences(appContext)
+                    EventEnqueuer.enqueue(
+                        context = appContext,
+                        sender = sender,
+                        body = body,
+                        timestamp = timestamp,
+                        simLabel = prefs.simLabelFor(subId, slotIndex),
+                        tag = sender.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(24)
+                    )
+                }
             } finally {
                 pending.finish()
             }

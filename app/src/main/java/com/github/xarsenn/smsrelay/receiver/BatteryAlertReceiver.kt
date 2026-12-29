@@ -18,7 +18,7 @@ class BatteryAlertReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                DeviceEventMonitor.checkBattery(context.applicationContext, percent)
+                runCatching { DeviceEventMonitor.checkBattery(context.applicationContext, percent) }
             } finally {
                 pending.finish()
             }

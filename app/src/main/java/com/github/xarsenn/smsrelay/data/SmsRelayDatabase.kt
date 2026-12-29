@@ -38,11 +38,7 @@ abstract class SmsRelayDatabase : RoomDatabase() {
             ).addMigrations(*ALL_MIGRATIONS)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
-                        db.execSQL(
-                            "INSERT INTO rules " +
-                                "(name, sender_pattern, body_pattern, target_ids_json, enabled, match_mode, priority, stop_on_match) " +
-                                "VALUES ('转发全部短信', '', '', '[]', 1, 'REGEX', 100, 0)"
-                        )
+                        runCatching { db.execSQL(SmsRelayMigrations.DEFAULT_RULE_INSERT_SQL) }
                     }
                 }).build().also { INSTANCE = it }
         }

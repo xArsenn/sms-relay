@@ -150,21 +150,26 @@ class SetupWizardActivity : ComponentActivity() {
                             onSave = { config ->
                                 busy = true
                                 scope.launch {
-                                    val id = TargetStore(this@SetupWizardActivity).upsert(
-                                        TargetEntity(
+                                    runCatching {
+                                        val id = TargetStore(this@SetupWizardActivity).upsert(
+                                            TargetEntity(
+                                                name = TargetType.labels[selectedType] ?: "主通道",
+                                                type = selectedType,
+                                                configJson = config.toJson()
+                                            )
+                                        )
+                                        createdTarget = TargetEntity(
+                                            id = id,
                                             name = TargetType.labels[selectedType] ?: "主通道",
                                             type = selectedType,
                                             configJson = config.toJson()
                                         )
-                                    )
-                                    createdTarget = TargetEntity(
-                                        id = id,
-                                        name = TargetType.labels[selectedType] ?: "主通道",
-                                        type = selectedType,
-                                        configJson = config.toJson()
-                                    )
-                                    busy = false
-                                    step = 2
+                                        busy = false
+                                        step = 2
+                                    }.onFailure {
+                                        busy = false
+                                        toast("保存通道失败：${it.message}")
+                                    }
                                 }
                             },
                             busy = busy
@@ -208,20 +213,22 @@ class SetupWizardActivity : ComponentActivity() {
                                         val target = createdTarget
                                         if (target != null) {
                                             scope.launch {
-                                                val db = SmsRelayDatabase.get(this@SetupWizardActivity)
-                                                val rules = db.ruleDao().observeAll().first()
-                                                val defaultRule = rules.firstOrNull { it.name == "转发全部短信" }
-                                                val ids = (defaultRule?.targetIds() ?: emptyList()).toMutableSet()
-                                                ids.add(target.id)
-                                                if (defaultRule != null) {
-                                                    db.ruleDao().upsert(defaultRule.copy(targetIdsJson = JSONArray(ids.toList()).toString()))
-                                                } else {
-                                                    db.ruleDao().upsert(
-                                                        RuleEntity(
-                                                            name = "转发全部短信",
-                                                            targetIdsJson = JSONArray(listOf(target.id)).toString()
+                                                runCatching {
+                                                    val db = SmsRelayDatabase.get(this@SetupWizardActivity)
+                                                    val rules = db.ruleDao().observeAll().first()
+                                                    val defaultRule = rules.firstOrNull { it.name == "转发全部短信" }
+                                                    val ids = (defaultRule?.targetIds() ?: emptyList()).toMutableSet()
+                                                    ids.add(target.id)
+                                                    if (defaultRule != null) {
+                                                        db.ruleDao().upsert(defaultRule.copy(targetIdsJson = JSONArray(ids.toList()).toString()))
+                                                    } else {
+                                                        db.ruleDao().upsert(
+                                                            RuleEntity(
+                                                                name = "转发全部短信",
+                                                                targetIdsJson = JSONArray(listOf(target.id)).toString()
+                                                            )
                                                         )
-                                                    )
+                                                    }
                                                 }
                                                 finishWizard()
                                             }

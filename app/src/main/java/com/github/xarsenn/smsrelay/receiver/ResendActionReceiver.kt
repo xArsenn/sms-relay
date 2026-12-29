@@ -17,11 +17,13 @@ class ResendActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val error = ForwardDispatcher(context.applicationContext).resendById(logId)
-                if (error == null) {
-                    NotificationHelper.notifySimple(context.applicationContext, "重发成功", "该条短信已重新转发")
-                } else {
-                    NotificationHelper.notifySimple(context.applicationContext, "重发失败", error)
+                runCatching {
+                    val error = ForwardDispatcher(context.applicationContext).resendById(logId)
+                    if (error == null) {
+                        NotificationHelper.notifySimple(context.applicationContext, "重发成功", "该条短信已重新转发")
+                    } else {
+                        NotificationHelper.notifySimple(context.applicationContext, "重发失败", error)
+                    }
                 }
             } finally {
                 pending.finish()

@@ -34,13 +34,25 @@ class MainViewModel(private val db: SmsRelayDatabase, private val context: Conte
     val logs = db.logDao().observeRecent(500)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun saveRule(rule: RuleEntity) = viewModelScope.launch { db.ruleDao().upsert(rule) }
-    fun deleteRule(rule: RuleEntity) = viewModelScope.launch { db.ruleDao().delete(rule) }
-    fun saveTarget(target: TargetEntity) = viewModelScope.launch { store.upsert(target) }
-    fun deleteTarget(target: TargetEntity) = viewModelScope.launch { store.delete(target) }
-    fun clearLogs() = viewModelScope.launch { db.logDao().clear() }
+    fun saveRule(rule: RuleEntity) = viewModelScope.launch {
+        runCatching { db.ruleDao().upsert(rule) }
+    }
+    fun deleteRule(rule: RuleEntity) = viewModelScope.launch {
+        runCatching { db.ruleDao().delete(rule) }
+    }
+    fun saveTarget(target: TargetEntity) = viewModelScope.launch {
+        runCatching { store.upsert(target) }
+    }
+    fun deleteTarget(target: TargetEntity) = viewModelScope.launch {
+        runCatching { store.delete(target) }
+    }
+    fun clearLogs() = viewModelScope.launch {
+        runCatching { db.logDao().clear() }
+    }
 
-    fun retryPending() = viewModelScope.launch { PendingQueueDrainer(context).drain() }
+    fun retryPending() = viewModelScope.launch {
+        runCatching { PendingQueueDrainer(context).drain() }
+    }
 
     fun previewRules(sender: String, body: String, simLabel: String, onResult: (String) -> Unit) =
         viewModelScope.launch {
@@ -88,12 +100,14 @@ class MainViewModel(private val db: SmsRelayDatabase, private val context: Conte
     }
 
     fun simulateIncomingSms() = viewModelScope.launch {
-        ForwardDispatcher(context).dispatch(
-            sender = "10086",
-            body = "【测试】这是一条模拟短信，用于验证当前规则与转发通道。",
-            timestamp = System.currentTimeMillis(),
-            simLabel = "卡 1"
-        )
+        runCatching {
+            ForwardDispatcher(context).dispatch(
+                sender = "10086",
+                body = "【测试】这是一条模拟短信，用于验证当前规则与转发通道。",
+                timestamp = System.currentTimeMillis(),
+                simLabel = "卡 1"
+            )
+        }
     }
 
     class Factory(private val context: Context) : ViewModelProvider.Factory {
