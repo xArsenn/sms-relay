@@ -62,6 +62,8 @@ fun SettingsScreen(
     var quietEnd by remember { mutableStateOf(preferences.quietEnd) }
     var hourlyLimit by remember { mutableStateOf(preferences.hourlyLimit.toString()) }
     var dedupSeconds by remember { mutableStateOf(preferences.dedupSeconds.toString()) }
+    var mergeWindow by remember { mutableStateOf(preferences.mergeWindowSeconds.toString()) }
+    var maxRetries by remember { mutableStateOf(preferences.maxRetries.toString()) }
     var messageTemplate by remember { mutableStateOf(preferences.messageTemplate) }
     var simSlot1Name by remember { mutableStateOf(preferences.simSlot1Name) }
     var simSlot2Name by remember { mutableStateOf(preferences.simSlot2Name) }
@@ -277,6 +279,30 @@ fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = mergeWindow,
+                    onValueChange = {
+                        mergeWindow = it
+                        it.toIntOrNull()?.let { n -> preferences.mergeWindowSeconds = n.coerceIn(0, 600) }
+                    },
+                    label = { Text(tr("同发件人合并窗口（秒，0 = 关闭）", "Same-sender merge window (sec, 0 = off)")) },
+                    supportingText = { Text(tr("窗口内同一号码的多条短信合并为一条转发，避免群机器人刷屏",
+                        "Messages from the same sender inside the window are forwarded as one, reducing bot spam")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = maxRetries,
+                    onValueChange = {
+                        maxRetries = it
+                        it.toIntOrNull()?.let { n -> preferences.maxRetries = n.coerceIn(0, 10) }
+                    },
+                    label = { Text(tr("临时失败最大重试次数（0 = 不重试）", "Max retries on temporary failure (0 = none)")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
@@ -288,8 +314,8 @@ fun SettingsScreen(
                     value = messageTemplate,
                     onValueChange = { messageTemplate = it; preferences.messageTemplate = it },
                     label = { Text(tr("全局消息模板", "Global message template")) },
-                    supportingText = { Text(tr("可用变量：{sender} {body} {time} {device} {sim}",
-                        "Variables: {sender} {body} {time} {device} {sim}")) },
+                    supportingText = { Text(tr("可用变量：{sender} {body} {time} {device} {sim} {code}",
+                        "Variables: {sender} {body} {time} {device} {sim} {code}")) },
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )

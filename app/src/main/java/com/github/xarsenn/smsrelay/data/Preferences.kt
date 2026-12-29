@@ -71,6 +71,16 @@ class Preferences(context: Context) {
         get() = prefs.getInt("dedup_history", 20)
         set(value) = prefs.edit().putInt("dedup_history", value).apply()
 
+    /** 同一发件人在该秒数窗口内的多条短信合并为一条转发；0 表示关闭 */
+    var mergeWindowSeconds: Int
+        get() = prefs.getInt("merge_window_seconds", 0)
+        set(value) = prefs.edit().putInt("merge_window_seconds", value.coerceIn(0, 600)).apply()
+
+    /** 临时失败的最大重试次数，0 表示失败即放弃 */
+    var maxRetries: Int
+        get() = prefs.getInt("max_retries", DEFAULT_MAX_RETRIES)
+        set(value) = prefs.edit().putInt("max_retries", value.coerceIn(0, 10)).apply()
+
     var messageTemplate: String
         get() = prefs.getString("message_template", DEFAULT_TEMPLATE) ?: DEFAULT_TEMPLATE
         set(value) = prefs.edit().putString("message_template", value).apply()
@@ -273,6 +283,8 @@ class Preferences(context: Context) {
         put("hourlyLimit", hourlyLimit)
         put("dedupSeconds", dedupSeconds)
         put("dedupHistory", dedupHistory)
+        put("mergeWindowSeconds", mergeWindowSeconds)
+        put("maxRetries", maxRetries)
         put("messageTemplate", messageTemplate)
         put("whitelistEnabled", whitelistEnabled)
         put("whitelistText", whitelistText)
@@ -306,6 +318,8 @@ class Preferences(context: Context) {
         if (o.has("hourlyLimit")) hourlyLimit = o.optInt("hourlyLimit", 0)
         if (o.has("dedupSeconds")) dedupSeconds = o.optInt("dedupSeconds", 10)
         if (o.has("dedupHistory")) dedupHistory = o.optInt("dedupHistory", 20)
+        if (o.has("mergeWindowSeconds")) mergeWindowSeconds = o.optInt("mergeWindowSeconds", 0)
+        if (o.has("maxRetries")) maxRetries = o.optInt("maxRetries", DEFAULT_MAX_RETRIES)
         if (o.has("messageTemplate")) messageTemplate = o.optString("messageTemplate", DEFAULT_TEMPLATE)
         if (o.has("whitelistEnabled")) whitelistEnabled = o.optBoolean("whitelistEnabled", false)
         if (o.has("whitelistText")) whitelistText = o.optString("whitelistText", "")
@@ -349,6 +363,8 @@ class Preferences(context: Context) {
     }
 
     companion object {
+        const val DEFAULT_MAX_RETRIES = 3
+
         /** 短信正文放第一位，发件人 / 时间 / 设备等信息放在后面，便于第一时间看到内容 */
         const val DEFAULT_TEMPLATE =
             "{body}\n\n———\n发件人：{sender}\n时间：{time}\n设备：{device} {sim}"

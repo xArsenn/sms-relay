@@ -40,7 +40,9 @@ data class ForwardPayload(
     val timestamp: Long,
     val deviceLabel: String,
     val simLabel: String = "",
-    val template: String = ""
+    val template: String = "",
+    /** 从正文提取的验证码，供 {code} 变量使用；识别不到时为空串 */
+    val code: String = ""
 ) {
     val timeText: String
         get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(timestamp))
@@ -54,13 +56,14 @@ data class ForwardPayload(
             "{body}" to body,
             "{time}" to timeText,
             "{device}" to deviceLabel,
-            "{sim}" to simLabel
+            "{sim}" to simLabel,
+            "{code}" to code
         )
         return VARIABLES.replace(tpl) { vars[it.value] ?: it.value }
     }
 
     companion object {
-        private val VARIABLES = Regex("\\{(sender|body|time|device|sim)\\}")
+        private val VARIABLES = Regex("\\{(sender|body|time|device|sim|code)\\}")
     }
 }
 
@@ -321,6 +324,7 @@ object GenericWebhookForwarder : MessageForwarder {
                         "{timestamp}" -> encode(payload.timestamp.toString())
                         "{device}" -> encode(payload.deviceLabel)
                         "{sim}" -> encode(payload.simLabel)
+                        "{code}" -> encode(payload.code)
                         else -> vars.value
                     }
                 }
@@ -331,7 +335,8 @@ object GenericWebhookForwarder : MessageForwarder {
                     "body" to payload.body,
                     "timestamp" to payload.timestamp.toString(),
                     "device" to payload.deviceLabel,
-                    "sim" to payload.simLabel
+                    "sim" to payload.simLabel,
+                    "code" to payload.code
                 ).joinToString("&") { (k, v) -> "$k=${encode(v)}" }
             }
             val sep = if (config.webhookUrl.contains("?")) "&" else "?"
@@ -345,7 +350,8 @@ object GenericWebhookForwarder : MessageForwarder {
                 "{body}" to jsonEscape(payload.body),
                 "{timestamp}" to payload.timestamp.toString(),
                 "{device}" to jsonEscape(payload.deviceLabel),
-                "{sim}" to jsonEscape(payload.simLabel)
+                "{sim}" to jsonEscape(payload.simLabel),
+                "{code}" to jsonEscape(payload.code)
             )
             PAYLOAD_VARS.replace(config.payloadTemplate) { vars[it.value] ?: it.value }
         } else {
@@ -356,15 +362,16 @@ object GenericWebhookForwarder : MessageForwarder {
                 .put("timestamp", payload.timestamp)
                 .put("device", payload.deviceLabel)
                 .put("sim", payload.simLabel)
+                .put("code", payload.code)
                 .toString()
         }
         postJson(config.webhookUrl, json, headers)
     }
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
-    private val GET_VARS = Regex("\\{(content|sender|body|timestamp|device|sim)\\}")
+    private val GET_VARS = Regex("\\{(content|sender|body|timestamp|device|sim|code)\\}")
 
-    private val PAYLOAD_VARS = Regex("\\{(content|sender|body|timestamp|device|sim)\\}")
+    private val PAYLOAD_VARS = Regex("\\{(content|sender|body|timestamp|device|sim|code)\\}")
 }
 
 object NtfyForwarder : MessageForwarder {

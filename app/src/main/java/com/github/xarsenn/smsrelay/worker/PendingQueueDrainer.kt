@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.github.xarsenn.smsrelay.data.LogEntity
 import com.github.xarsenn.smsrelay.data.PendingEntity
+import com.github.xarsenn.smsrelay.data.PendingMerger
 import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.data.SmsRelayDatabase
 import com.github.xarsenn.smsrelay.forwarder.DispatchOutcome
@@ -49,7 +50,9 @@ class PendingQueueDrainer(context: Context) {
             cleanupQueue()
             return false
         }
-        for (item in items) {
+        val groups = PendingMerger.merge(items, prefs.mergeWindowSeconds)
+        for (group in groups) {
+            val item = group.item
             val failedIds = item.retryTargetIds()
             val result = runCatching {
                 dispatcher.dispatch(
@@ -64,6 +67,7 @@ class PendingQueueDrainer(context: Context) {
             if (result.isFailure) {
                 dispatcher.logException(item, result.exceptionOrNull())
                 db.pendingDao().delete(item)
+                group.extras.forEach { db.pendingDao().delete(it) }
                 continue
             }
             when (val outcome = result.getOrDefault(DispatchOutcome.Done)) {
@@ -72,7 +76,7 @@ class PendingQueueDrainer(context: Context) {
                     return false
                 }
                 is DispatchOutcome.RetryableFailure -> {
-                    if (item.retryCount < MAX_RETRIES) {
+                    if (item.retryCount < prefs.maxRetries) {
                         val nextCount = item.retryCount + 1
                         val delay = backoffMillis(nextCount)
                         db.pendingDao().update(
@@ -83,12 +87,17 @@ class PendingQueueDrainer(context: Context) {
                             )
                         )
                         PendingScheduler.scheduleAfter(appContext, delay, PendingScheduler.REASON_RETRY)
+                        group.extras.forEach { db.pendingDao().delete(it) }
                     } else {
-                        dispatcher.logAbandoned(item, outcome.error)
+                        dispatcher.logAbandoned(item, outcome.error, prefs.maxRetries)
                         db.pendingDao().delete(item)
+                        group.extras.forEach { db.pendingDao().delete(it) }
                     }
                 }
-                DispatchOutcome.Done -> db.pendingDao().delete(item)
+                DispatchOutcome.Done -> {
+                    db.pendingDao().delete(item)
+                    group.extras.forEach { db.pendingDao().delete(it) }
+                }
             }
         }
         // 队列仍有积压（例如超过单次 LIMIT 200，或消费期间有新短信入队）时继续调度，
@@ -178,7 +187,7 @@ class PendingQueueDrainer(context: Context) {
     companion object {
         private val DRAIN_LOCK = Mutex()
 
-        const val MAX_RETRIES = 3
+        const val MAX_RETRIES = Preferences.DEFAULT_MAX_RETRIES
         const val MAX_PENDING = 500
         const val MAX_PENDING_AGE_MS = 7 * 86_400_000L
 

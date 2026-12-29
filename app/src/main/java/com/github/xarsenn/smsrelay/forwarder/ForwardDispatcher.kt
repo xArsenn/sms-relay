@@ -10,6 +10,7 @@ import com.github.xarsenn.smsrelay.data.TargetConfig
 import com.github.xarsenn.smsrelay.data.TargetEntity
 import com.github.xarsenn.smsrelay.data.TargetStore
 import com.github.xarsenn.smsrelay.data.TargetType
+import com.github.xarsenn.smsrelay.data.VerificationCodeExtractor
 import com.github.xarsenn.smsrelay.worker.PendingQueueDrainer
 import kotlinx.coroutines.flow.first
 import java.io.IOException
@@ -143,7 +144,8 @@ class ForwardDispatcher(context: Context) {
             timestamp = timestamp,
             deviceLabel = prefs.deviceLabel,
             simLabel = simLabel,
-            template = prefs.messageTemplate
+            template = prefs.messageTemplate,
+            code = VerificationCodeExtractor.extract(safeBody)
         )
         val retryableFailures = mutableListOf<Pair<Long, String>>()
         for (id in targetIds) {
@@ -179,7 +181,8 @@ class ForwardDispatcher(context: Context) {
             timestamp = System.currentTimeMillis(),
             deviceLabel = prefs.deviceLabel,
             simLabel = "",
-            template = target.template.ifBlank { prefs.messageTemplate }
+            template = target.template.ifBlank { prefs.messageTemplate },
+            code = ""
         )
         sendTo(target, payload, "TEST", I18n.t("测试消息", "Test message"), payload.timestamp, "")
     }
@@ -195,7 +198,8 @@ class ForwardDispatcher(context: Context) {
             timestamp = log.smsTimestamp,
             deviceLabel = prefs.deviceLabel,
             simLabel = log.simLabel,
-            template = target.template.ifBlank { prefs.messageTemplate }
+            template = target.template.ifBlank { prefs.messageTemplate },
+            code = VerificationCodeExtractor.extract(log.body)
         )
         return sendTo(
             target = target,
@@ -241,9 +245,9 @@ class ForwardDispatcher(context: Context) {
     }
 
     /** 重试次数耗尽后记录彻底放弃的原因 */
-    suspend fun logAbandoned(item: PendingEntity, error: String) {
-        logSkipped(I18n.t("重试 ${PendingQueueDrainer.MAX_RETRIES} 次仍失败：$error",
-            "Still failing after ${PendingQueueDrainer.MAX_RETRIES} retries: $error"),
+    suspend fun logAbandoned(item: PendingEntity, error: String, maxRetries: Int = Preferences.DEFAULT_MAX_RETRIES) {
+        logSkipped(I18n.t("重试 $maxRetries 次仍失败：$error",
+            "Still failing after $maxRetries retries: $error"),
             item.sender, item.body, item.smsTimestamp, item.simLabel)
     }
 
