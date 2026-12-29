@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.2 (versionCode 8)
+
+- **Fix cleartext HTTP webhooks**: allow plain `http://` endpoints (e.g. self-hosted / LAN services such as `http://10.x.x.x:port/...`) via a network security config; previously requests failed with "CLEARTEXT communication ... not permitted by network security policy"
+
 ## 2.1.1 (versionCode 7)
 
 - **In-app updates**: Settings → App updates checks the latest GitHub Release, downloads the signed APK with progress and installs it in place via FileProvider (rules, targets and logs are kept)
