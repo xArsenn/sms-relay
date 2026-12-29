@@ -67,10 +67,19 @@ class Preferences(context: Context) {
         get() = prefs.getString("whitelist_text", "") ?: ""
         set(value) = prefs.edit().putString("whitelist_text", value).apply()
 
-    /** 验证码自动打码，避免验证码被转发到群里造成账号风险 */
+    /** 验证码自动打码，默认关闭以便完整转发验证码 */
     var maskVerificationCode: Boolean
-        get() = prefs.getBoolean("mask_code", true)
+        get() = prefs.getBoolean("mask_code", false)
         set(value) = prefs.edit().putBoolean("mask_code", value).apply()
+
+    /** 卡槽别名，留空时仅显示「卡 1 / 卡 2」，可在设置页自定义 */
+    var simSlot1Name: String
+        get() = prefs.getString("sim_slot1_name", "") ?: ""
+        set(value) = prefs.edit().putString("sim_slot1_name", value).apply()
+
+    var simSlot2Name: String
+        get() = prefs.getString("sim_slot2_name", "") ?: ""
+        set(value) = prefs.edit().putString("sim_slot2_name", value).apply()
 
     /** 每行一条「正则=>替换文本」，用于打码身份证号、银行卡号等敏感信息 */
     var customMaskRules: String
@@ -210,19 +219,29 @@ class Preferences(context: Context) {
         return true
     }
 
-    /** 优先使用广播中的真实卡槽号，其次按 subId 出现顺序推断「卡 1 / 卡 2」 */
+    /** 优先使用广播中的真实卡槽号，其次按 subId 出现顺序推断「卡 1 / 卡 2」，并附带卡槽别名 */
     fun simLabelFor(subId: Int, slotIndex: Int = -1): String {
-        if (slotIndex in 0..9) return "卡 ${slotIndex + 1}"
-        if (subId < 0) return ""
-        val arr = runCatching { JSONArray(prefs.getString("known_subs_json", "[]") ?: "[]") }
-            .getOrDefault(JSONArray())
-        val known = (0 until arr.length()).map { arr.optInt(it) }.toMutableList()
-        if (!known.contains(subId)) {
-            known.add(subId)
-            prefs.edit().putString("known_subs_json", JSONArray(known).toString()).apply()
+        val slot = if (slotIndex in 0..9) {
+            slotIndex
+        } else {
+            if (subId < 0) return ""
+            val arr = runCatching { JSONArray(prefs.getString("known_subs_json", "[]") ?: "[]") }
+                .getOrDefault(JSONArray())
+            val known = (0 until arr.length()).map { arr.optInt(it) }.toMutableList()
+            if (!known.contains(subId)) {
+                known.add(subId)
+                prefs.edit().putString("known_subs_json", JSONArray(known).toString()).apply()
+            }
+            known.sort()
+            known.indexOf(subId)
         }
-        known.sort()
-        return "卡 ${known.indexOf(subId) + 1}"
+        if (slot < 0) return ""
+        val name = when (slot) {
+            0 -> simSlot1Name
+            1 -> simSlot2Name
+            else -> ""
+        }
+        return if (name.isBlank()) "卡 ${slot + 1}" else "卡 ${slot + 1} $name"
     }
 
     fun exportPrefs(): JSONObject = JSONObject().apply {
@@ -241,6 +260,8 @@ class Preferences(context: Context) {
         put("whitelistText", whitelistText)
         put("maskVerificationCode", maskVerificationCode)
         put("customMaskRules", customMaskRules)
+        put("simSlot1Name", simSlot1Name)
+        put("simSlot2Name", simSlot2Name)
         put("logRetentionDays", logRetentionDays)
         put("storeBodyInLogs", storeBodyInLogs)
         put("appLockEnabled", appLockEnabled)
@@ -269,8 +290,10 @@ class Preferences(context: Context) {
         if (o.has("messageTemplate")) messageTemplate = o.optString("messageTemplate", DEFAULT_TEMPLATE)
         if (o.has("whitelistEnabled")) whitelistEnabled = o.optBoolean("whitelistEnabled", false)
         if (o.has("whitelistText")) whitelistText = o.optString("whitelistText", "")
-        if (o.has("maskVerificationCode")) maskVerificationCode = o.optBoolean("maskVerificationCode", true)
+        if (o.has("maskVerificationCode")) maskVerificationCode = o.optBoolean("maskVerificationCode", false)
         if (o.has("customMaskRules")) customMaskRules = o.optString("customMaskRules", "")
+        if (o.has("simSlot1Name")) simSlot1Name = o.optString("simSlot1Name", "")
+        if (o.has("simSlot2Name")) simSlot2Name = o.optString("simSlot2Name", "")
         if (o.has("logRetentionDays")) logRetentionDays = o.optInt("logRetentionDays", 30)
         if (o.has("storeBodyInLogs")) storeBodyInLogs = o.optBoolean("storeBodyInLogs", true)
         if (o.has("appLockEnabled")) appLockEnabled = o.optBoolean("appLockEnabled", false)
@@ -308,6 +331,6 @@ class Preferences(context: Context) {
 
     companion object {
         const val DEFAULT_TEMPLATE =
-            "【短信转发 · {device}】\n发件人：{sender}\n时间：{time}\n内容：\n{body}"
+            "【短信转发 · {device} · {sim}】\n发件人：{sender}\n时间：{time}\n内容：\n{body}"
     }
 }

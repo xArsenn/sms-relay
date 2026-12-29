@@ -56,6 +56,8 @@ fun SettingsScreen(
     var hourlyLimit by remember { mutableStateOf(preferences.hourlyLimit.toString()) }
     var dedupSeconds by remember { mutableStateOf(preferences.dedupSeconds.toString()) }
     var messageTemplate by remember { mutableStateOf(preferences.messageTemplate) }
+    var simSlot1Name by remember { mutableStateOf(preferences.simSlot1Name) }
+    var simSlot2Name by remember { mutableStateOf(preferences.simSlot2Name) }
     var whitelistEnabled by remember { mutableStateOf(preferences.whitelistEnabled) }
     var whitelistText by remember { mutableStateOf(preferences.whitelistText) }
     var blacklistEnabled by remember { mutableStateOf(preferences.blacklistEnabled) }
@@ -277,6 +279,23 @@ fun SettingsScreen(
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = simSlot1Name,
+                        onValueChange = { simSlot1Name = it; preferences.simSlot1Name = it },
+                        label = { Text(tr("卡 1 名称", "SIM 1 name")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = simSlot2Name,
+                        onValueChange = { simSlot2Name = it; preferences.simSlot2Name = it },
+                        label = { Text(tr("卡 2 名称", "SIM 2 name")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 SwitchRow(
                     tr("发件人白名单", "Sender whitelist"),
