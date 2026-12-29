@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1 (versionCode 7)
+
+- **In-app updates**: Settings → App updates checks the latest GitHub Release, downloads the signed APK with progress and installs it in place via FileProvider (rules, targets and logs are kept)
+- **MIUI / HyperOS diagnostics**: detect the MIUI "notification SMS" permission (app op 10018) and "autostart" permission (app op 10008) that silently drop `SMS_RECEIVED` broadcasts, with one-tap shortcuts to the system settings pages
+- **SMTP**: clearer hint when the server rejects authentication (535) — Tencent Exmail / QQ Mail require a client-specific password or authorization code
+
 ## 2.1.0 (versionCode 6)
 
 - **New channels**: WeCom App message (`corpId` / `secret` / `agentId` / `toUser`, access-token cache) and PushDeer

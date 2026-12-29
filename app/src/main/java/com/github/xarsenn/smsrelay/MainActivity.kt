@@ -45,11 +45,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.github.xarsenn.smsrelay.data.AppUpdater
 import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.data.StatusAction
 import com.github.xarsenn.smsrelay.ui.I18n
@@ -60,6 +63,7 @@ import com.github.xarsenn.smsrelay.ui.SmsRelayTheme
 import com.github.xarsenn.smsrelay.ui.TargetsScreen
 import com.github.xarsenn.smsrelay.ui.MainViewModel
 import com.github.xarsenn.smsrelay.ui.tr
+import kotlinx.coroutines.launch
 
 private data class TabItem(val label: String, val icon: ImageVector)
 
@@ -106,6 +110,42 @@ class MainActivity : FragmentActivity() {
         } catch (_: ActivityNotFoundException) {
             toast(tr("当前系统不支持此设置页，请手动关闭电池优化",
                 "Battery optimization settings unavailable; please disable manually"))
+        }
+    }
+
+    private fun installUpdateApk() {
+        val file = AppUpdater.downloadedFile(this)
+        if (!file.exists() || file.length() < 100_000L) {
+            toast(tr("更新包不存在，请重新检查更新", "Update file missing; please check for updates again"))
+            return
+        }
+        if (!packageManager.canRequestPackageInstalls()) {
+            val opened = runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }.isSuccess
+            toast(
+                if (opened) tr("请先允许「安装未知应用」，返回后再次点击立即安装",
+                    "Allow \"Install unknown apps\", then come back and tap Install again")
+                else tr("请在系统设置中允许本应用安装未知应用",
+                    "Please allow installing unknown apps for this app in system settings")
+            )
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }.onFailure {
+            toast("${tr("无法启动安装程序", "Unable to start installer")}：${it.message}")
         }
     }
 
@@ -165,6 +205,51 @@ class MainActivity : FragmentActivity() {
             val logs by vm.logs.collectAsState()
             var appearanceVersion by remember { mutableIntStateOf(0) }
             var tab by remember { mutableIntStateOf(0) }
+            var updateBusy by remember { mutableStateOf(false) }
+            var updateMessage by remember { mutableStateOf("") }
+            var updateReady by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            val checkForUpdate: () -> Unit = {
+                if (!updateBusy) {
+                    updateBusy = true
+                    updateReady = false
+                    updateMessage = tr("正在检查更新…", "Checking for updates…")
+                    scope.launch {
+                        try {
+                            val info = AppUpdater.checkLatest()
+                            if (info == null) {
+                                updateMessage = tr(
+                                    "当前已是最新版本 v${BuildConfig.VERSION_NAME}",
+                                    "Already on the latest version v${BuildConfig.VERSION_NAME}"
+                                )
+                            } else {
+                                updateMessage = tr(
+                                    "发现新版本 v${info.versionName}，正在下载…",
+                                    "New version v${info.versionName} found, downloading…"
+                                )
+                                val file = AppUpdater.downloadApk(this@MainActivity, info.apkUrl) { percent ->
+                                    updateMessage = tr(
+                                        "正在下载 v${info.versionName}… $percent%",
+                                        "Downloading v${info.versionName}… $percent%"
+                                    )
+                                }
+                                updateReady = file.exists()
+                                updateMessage = tr(
+                                    "v${info.versionName} 下载完成，点击「立即安装」",
+                                    "v${info.versionName} downloaded. Tap Install now."
+                                )
+                            }
+                        } catch (e: Exception) {
+                            updateMessage = tr(
+                                "检查或下载更新失败：${e.message ?: "网络异常"}",
+                                "Update check/download failed: ${e.message ?: "network error"}"
+                            )
+                        } finally {
+                            updateBusy = false
+                        }
+                    }
+                }
+            }
             var smsGranted by remember {
                 mutableStateOf(
                     ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECEIVE_SMS)
@@ -369,7 +454,12 @@ class MainActivity : FragmentActivity() {
                                                 log.ifBlank { tr("暂无崩溃记录", "No crash log yet") },
                                                 tr("崩溃日志已复制", "Crash log copied")
                                             )
-                                        }
+                                        },
+                                        updateBusy = updateBusy,
+                                        updateMessage = updateMessage,
+                                        updateReady = updateReady,
+                                        onCheckUpdate = checkForUpdate,
+                                        onInstallUpdate = ::installUpdateApk
                                     )
                                 }
                             }

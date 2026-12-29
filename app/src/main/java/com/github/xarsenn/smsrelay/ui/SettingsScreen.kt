@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.github.xarsenn.smsrelay.BuildConfig
 import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.data.StatusAction
 import com.github.xarsenn.smsrelay.data.StatusCheck
@@ -43,7 +44,12 @@ fun SettingsScreen(
     onStatusAction: (StatusAction) -> Unit,
     onCheckStatus: ((List<StatusCheck>) -> Unit) -> Unit,
     onAppearanceChanged: () -> Unit,
-    onCopyCrashLog: () -> Unit = {}
+    onCopyCrashLog: () -> Unit = {},
+    updateBusy: Boolean = false,
+    updateMessage: String = "",
+    updateReady: Boolean = false,
+    onCheckUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {}
 ) {
     var master by remember { mutableStateOf(preferences.masterEnabled) }
     var includeBody by remember { mutableStateOf(preferences.includeBody) }
@@ -454,6 +460,54 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = onRequestBatteryOptimization) {
                     Text(tr("申请忽略电池优化", "Ignore battery optimization"))
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(tr("应用更新", "App updates"), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    tr("当前版本 v${BuildConfig.VERSION_NAME}（正式版）",
+                        "Current version v${BuildConfig.VERSION_NAME} (stable)"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    tr(
+                        "从 GitHub 正式发布页检查并下载新版 APK，下载完成后直接覆盖安装，不会丢失已配置的规则、通道和日志。",
+                        "Checks GitHub Releases for a new APK and installs it in place. Your rules, targets and logs are kept."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onCheckUpdate,
+                        enabled = !updateBusy,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            if (updateBusy) tr("处理中…", "Working…")
+                            else tr("检查更新", "Check for updates")
+                        )
+                    }
+                    if (updateReady) {
+                        Button(onClick = onInstallUpdate, modifier = Modifier.weight(1f)) {
+                            Text(tr("立即安装", "Install now"))
+                        }
+                    }
+                }
+                if (updateMessage.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        updateMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
