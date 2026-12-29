@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import com.github.xarsenn.smsrelay.ui.I18n
 
 /** 原生 SMTP 实现，支持 SSL / STARTTLS 与 AUTH PLAIN / LOGIN 自动协商 */
 object SmtpForwarder : MessageForwarder {
@@ -32,9 +33,9 @@ object SmtpForwarder : MessageForwarder {
         Base64.encodeToString(bytes, Base64.NO_WRAP)
 
     private fun sendBlocking(config: EmailConfig, payload: ForwardPayload) {
-        require(config.smtpHost.isNotBlank()) { "SMTP 服务器为空" }
+        require(config.smtpHost.isNotBlank()) { I18n.t("SMTP 服务器为空", "SMTP host is empty") }
         val recipients = config.recipients()
-        require(recipients.isNotEmpty()) { "收件人为空" }
+        require(recipients.isNotEmpty()) { I18n.t("收件人为空", "No recipients configured") }
         val from = config.from.ifBlank { config.username }
 
         var socket: Socket? = null
@@ -55,7 +56,7 @@ object SmtpForwarder : MessageForwarder {
             fun readResponse(): String {
                 val lines = mutableListOf<String>()
                 while (true) {
-                    val line = reader!!.readLine() ?: throw IOException("SMTP 连接被关闭")
+                    val line = reader!!.readLine() ?: throw IOException(I18n.t("SMTP 连接被关闭", "SMTP connection closed"))
                     lines.add(line)
                     if (line.length < 4 || line[3] != '-') break
                 }
@@ -71,7 +72,8 @@ object SmtpForwarder : MessageForwarder {
 
             fun requireCode(response: String, code: String) {
                 if (!response.startsWith(code)) {
-                    throw ForwardException("期望 $code，收到: ${response.take(200)}")
+                    throw ForwardException(I18n.t("期望 $code，收到: ${response.take(200)}",
+                        "Expected $code, got: ${response.take(200)}"))
                 }
             }
 
@@ -115,12 +117,14 @@ object SmtpForwarder : MessageForwarder {
             recipients.forEach { addr ->
                 val resp = command("RCPT TO:<$addr>")
                 if (!resp.startsWith("250") && !resp.startsWith("251")) {
-                    throw ForwardException("RCPT TO 失败: ${resp.take(200)}")
+                    throw ForwardException(I18n.t("RCPT TO 失败: ${resp.take(200)}", "RCPT TO failed: ${resp.take(200)}"))
                 }
             }
             requireCode(command("DATA"), "354")
 
-            val subject = payload.render(config.subject.ifBlank { "短信转发：{sender}" })
+            val subject = payload.render(config.subject.ifBlank {
+            I18n.t("短信转发：{sender}", "SMS Relay: {sender}")
+        })
                 .replace("\r", " ").replace("\n", " ").take(200)
             val encodedBody = b64Bytes(payload.formatted().toByteArray(StandardCharsets.UTF_8))
                 .chunked(76).joinToString("\r\n")
@@ -174,13 +178,15 @@ object SmtpForwarder : MessageForwarder {
             if (!resp.startsWith("235")) throw ForwardException(authFailureMessage(resp))
             return
         }
-        throw ForwardException("SMTP 不支持 AUTH PLAIN / LOGIN：${errors.joinToString("; ")}")
+        throw ForwardException(I18n.t("SMTP 不支持 AUTH PLAIN / LOGIN：${errors.joinToString("; ")}",
+            "SMTP does not support AUTH PLAIN / LOGIN: ${errors.joinToString("; ")}"))
     }
 
     private fun authFailureMessage(resp: String): String = buildString {
-        append("SMTP 认证失败: ").append(resp.take(200))
+        append(I18n.t("SMTP 认证失败: ", "SMTP authentication failed: ")).append(resp.take(200))
         if (resp.contains("535")) {
-            append("（腾讯企业邮 / QQ 邮箱需填写「客户端专用密码」或「授权码」，而不是网页登录密码）")
+            append(I18n.t("（腾讯企业邮 / QQ 邮箱需填写「客户端专用密码」或「授权码」，而不是网页登录密码）",
+                " (Tencent Exmail / QQ Mail requires an app-specific password or authorization code, not the web login password)"))
         }
     }
 }

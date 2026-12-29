@@ -59,6 +59,8 @@ import com.github.xarsenn.smsrelay.data.UrlValidator
 import com.github.xarsenn.smsrelay.data.WecomConfig
 import com.github.xarsenn.smsrelay.forwarder.ForwardDispatcher
 import com.github.xarsenn.smsrelay.ui.SmsRelayTheme
+import com.github.xarsenn.smsrelay.ui.I18n
+import com.github.xarsenn.smsrelay.ui.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +88,7 @@ class SetupWizardActivity : ComponentActivity() {
                 )
             )
         } catch (_: ActivityNotFoundException) {
-            toast("请手动关闭电池优化")
+            toast(tr("请手动关闭电池优化", "Disable battery optimization manually"))
         }
     }
 
@@ -95,7 +97,7 @@ class SetupWizardActivity : ComponentActivity() {
             try {
                 startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
             } catch (_: ActivityNotFoundException) {
-                toast("请到系统设置中允许精确闹钟")
+                toast(tr("请到系统设置中允许精确闹钟", "Allow exact alarms in system settings"))
             }
         }
     }
@@ -118,12 +120,12 @@ class SetupWizardActivity : ComponentActivity() {
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("欢迎使用短信转发器", style = MaterialTheme.typography.headlineSmall)
+                    Text(tr("欢迎使用短信转发器", "Welcome to SMS Relay"), style = MaterialTheme.typography.headlineSmall)
                     LinearProgressIndicator(
                         progress = { (step + 1) / 4f },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("第 ${step + 1} / 4 步", style = MaterialTheme.typography.bodySmall,
+                    Text(tr("第 ${step + 1} / 4 步", "Step ${step + 1} / 4"), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                     when (step) {
@@ -154,14 +156,14 @@ class SetupWizardActivity : ComponentActivity() {
                                     runCatching {
                                         val id = TargetStore(this@SetupWizardActivity).upsert(
                                             TargetEntity(
-                                                name = TargetType.labels[selectedType] ?: "主通道",
+                                                name = I18n.label(TargetType.labels, TargetType.labelsEn, selectedType),
                                                 type = selectedType,
                                                 configJson = config.toJson()
                                             )
                                         )
                                         createdTarget = TargetEntity(
                                             id = id,
-                                            name = TargetType.labels[selectedType] ?: "主通道",
+                                            name = I18n.label(TargetType.labels, TargetType.labelsEn, selectedType),
                                             type = selectedType,
                                             configJson = config.toJson()
                                         )
@@ -169,7 +171,7 @@ class SetupWizardActivity : ComponentActivity() {
                                         step = 2
                                     }.onFailure {
                                         busy = false
-                                        toast("保存通道失败：${it.message}")
+                                        toast(tr("保存通道失败：${it.message}", "Could not save channel: ${it.message}"))
                                     }
                                 }
                             },
@@ -185,8 +187,8 @@ class SetupWizardActivity : ComponentActivity() {
                                 scope.launch {
                                     testResult = runCatching {
                                         ForwardDispatcher(this@SetupWizardActivity).sendTest(target)
-                                        "测试消息已发送，请到目标群 / 邮箱确认收到。"
-                                    }.getOrElse { "发送失败：${it.message}" }
+                                        tr("测试消息已发送，请到目标群 / 邮箱确认收到。", "Test sent. Check your group or inbox.")
+                                    }.getOrElse { tr("发送失败：${it.message}", "Send failed: ${it.message}") }
                                     busy = false
                                 }
                             }
@@ -197,18 +199,18 @@ class SetupWizardActivity : ComponentActivity() {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = ::finishWizard, modifier = Modifier.weight(1f)) {
-                            Text("跳过引导")
+                            Text(tr("跳过引导", "Skip"))
                         }
                         if (step > 0) {
                             OutlinedButton(onClick = { step-- }, modifier = Modifier.weight(1f)) {
-                                Text("上一步")
+                                Text(tr("上一步", "Back"))
                             }
                         }
                         Button(
                             onClick = {
                                 when (step) {
                                     0 -> step = 1
-                                    1 -> toast("请先填写必填项并保存通道")
+                                    1 -> toast(tr("请先填写必填项并保存通道", "Fill in the required fields and save the channel first"))
                                     2 -> step = 3
                                     3 -> {
                                         val target = createdTarget
@@ -242,7 +244,7 @@ class SetupWizardActivity : ComponentActivity() {
                             enabled = step != 1 && !busy,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (step == 3) "完成并开始使用" else "下一步")
+                            Text(if (step == 3) tr("完成并开始使用", "Finish and start") else tr("下一步", "Next"))
                         }
                     }
                 }
@@ -260,14 +262,14 @@ private fun PermissionStep(
     onExactAlarm: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("先放行系统限制", style = MaterialTheme.typography.titleMedium)
-        Text("短信转发需要系统权限与后台放行，可逐项点击授权，也可稍后在设置页补。")
+        Text(tr("先放行系统限制", "Allow system permissions"), style = MaterialTheme.typography.titleMedium)
+        Text(tr("短信转发需要系统权限与后台放行，可逐项点击授权，也可稍后在设置页补。", "Forwarding needs system permissions and background access. Grant them here or later in Settings."))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onSms, modifier = Modifier.fillMaxWidth()) { Text("1. 授予接收短信权限") }
-                OutlinedButton(onClick = onNotifications, modifier = Modifier.fillMaxWidth()) { Text("2. 授予通知权限") }
-                OutlinedButton(onClick = onBattery, modifier = Modifier.fillMaxWidth()) { Text("3. 忽略电池优化（国产机必做）") }
-                OutlinedButton(onClick = onExactAlarm, modifier = Modifier.fillMaxWidth()) { Text("4. 允许精确闹钟（免打扰补发）") }
+                OutlinedButton(onClick = onSms, modifier = Modifier.fillMaxWidth()) { Text(tr("1. 授予接收短信权限", "1. Grant SMS permission")) }
+                OutlinedButton(onClick = onNotifications, modifier = Modifier.fillMaxWidth()) { Text(tr("2. 授予通知权限", "2. Grant notification permission")) }
+                OutlinedButton(onClick = onBattery, modifier = Modifier.fillMaxWidth()) { Text(tr("3. 忽略电池优化（国产机必做）", "3. Ignore battery optimization (required on Chinese ROMs)")) }
+                OutlinedButton(onClick = onExactAlarm, modifier = Modifier.fillMaxWidth()) { Text(tr("4. 允许精确闹钟（免打扰补发）", "4. Allow exact alarms (quiet-hours catch-up)")) }
             }
         }
     }
@@ -303,42 +305,42 @@ private fun TargetStep(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("添加第一个转发通道", style = MaterialTheme.typography.titleMedium)
+        Text(tr("添加第一个转发通道", "Add your first channel"), style = MaterialTheme.typography.titleMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             quickTypes.forEach { t ->
                 FilterChip(selected = selectedType == t, onClick = { onTypeChange(t) },
-                    label = { Text(TargetType.labels[t] ?: t) })
+                    label = { Text(I18n.label(TargetType.labels, TargetType.labelsEn, t)) })
             }
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (selectedType) {
                     TargetType.EMAIL -> {
-                        WizardField("smtpHost", "SMTP 服务器（如 smtp.qq.com）", fields, onFieldChange)
-                        WizardField("smtpPort", "端口（465 / 587）", fields, onFieldChange, "465")
-                        WizardField("username", "账号", fields, onFieldChange)
-                        WizardField("password", "密码 / 授权码", fields, onFieldChange)
-                        WizardField("to", "收件人邮箱", fields, onFieldChange)
+                        WizardField("smtpHost", tr("SMTP 服务器（如 smtp.qq.com）", "SMTP server (e.g. smtp.qq.com)"), fields, onFieldChange)
+                        WizardField("smtpPort", tr("端口（465 / 587）", "Port (465 / 587)"), fields, onFieldChange, "465")
+                        WizardField("username", tr("账号", "Account"), fields, onFieldChange)
+                        WizardField("password", tr("密码 / 授权码", "Password / app-specific password"), fields, onFieldChange)
+                        WizardField("to", tr("收件人邮箱", "Recipient"), fields, onFieldChange)
                     }
                     TargetType.NTFY -> {
-                        WizardField("serverUrl", "ntfy 服务地址", fields, onFieldChange, "https://ntfy.sh")
-                        WizardField("topic", "topic 名称", fields, onFieldChange)
+                        WizardField("serverUrl", tr("ntfy 服务地址", "ntfy server"), fields, onFieldChange, "https://ntfy.sh")
+                        WizardField("topic", tr("topic 名称", "Topic name"), fields, onFieldChange)
                     }
                     TargetType.TELEGRAM -> {
                         WizardField("botToken", "Bot Token", fields, onFieldChange)
                         WizardField("chatId", "Chat ID", fields, onFieldChange)
                     }
                     TargetType.BARK -> {
-                        WizardField("serverUrl", "Bark 服务地址", fields, onFieldChange, "https://api.day.app")
+                        WizardField("serverUrl", tr("Bark 服务地址", "Bark server"), fields, onFieldChange, "https://api.day.app")
                         WizardField("deviceKey", "Device Key", fields, onFieldChange)
                     }
                     TargetType.SERVERCHAN -> WizardField("sendKey", "SendKey", fields, onFieldChange)
                     TargetType.PUSHPLUS -> WizardField("token", "Token", fields, onFieldChange)
                     TargetType.DINGTALK, TargetType.FEISHU -> {
-                        WizardField("webhookUrl", "机器人 Webhook URL", fields, onFieldChange)
-                        WizardField("secret", "加签 / 签名密钥（可选）", fields, onFieldChange)
+                        WizardField("webhookUrl", tr("机器人 Webhook URL", "Bot Webhook URL"), fields, onFieldChange)
+                        WizardField("secret", tr("加签 / 签名密钥（可选）", "Signing secret (optional)"), fields, onFieldChange)
                     }
-                    else -> WizardField("webhookUrl", "机器人 Webhook URL", fields, onFieldChange)
+                    else -> WizardField("webhookUrl", tr("机器人 Webhook URL", "Bot Webhook URL"), fields, onFieldChange)
                 }
                 Button(
                     onClick = {
@@ -365,7 +367,7 @@ private fun TargetStep(
                     },
                     enabled = valid && !busy,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("保存通道") }
+                ) { Text(tr("保存通道", "Save channel")) }
             }
         }
     }
@@ -391,12 +393,12 @@ private fun WizardField(
 @Composable
 private fun TestStep(target: TargetEntity?, result: String, busy: Boolean, onTest: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("验证通道是否可用", style = MaterialTheme.typography.titleMedium)
-        Text("将向「${target?.name ?: "所选通道"}」发送一条测试消息，确认密钥与网络配置正确。")
+        Text(tr("验证通道是否可用", "Verify the channel"), style = MaterialTheme.typography.titleMedium)
+        Text(tr("将向「${target?.name ?: "所选通道"}」发送一条测试消息，确认密钥与网络配置正确。", "A test message will be sent to \"${target?.name ?: "the selected channel"}\" to verify the secret and network settings."))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Button(onClick = onTest, enabled = target != null && !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "发送中…" else "发送测试消息")
+                    Text(if (busy) tr("发送中…", "Sending…") else tr("发送测试消息", "Send test"))
                 }
                 if (result.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
@@ -410,10 +412,10 @@ private fun TestStep(target: TargetEntity?, result: String, busy: Boolean, onTes
 @Composable
 private fun BindStep(targetName: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("最后一步：开始转发", style = MaterialTheme.typography.titleMedium)
-        Text("点击「完成」后，会自动把「$targetName」绑定到默认规则「转发全部短信」。之后所有收到的短信都会转发到该通道。")
+        Text(tr("最后一步：开始转发", "Last step: start forwarding"), style = MaterialTheme.typography.titleMedium)
+        Text(tr("点击「完成」后，会自动把「$targetName」绑定到默认规则「转发全部短信」。之后所有收到的短信都会转发到该通道。", "Tapping Finish binds $targetName to the default Forward all SMS rule. Every incoming SMS will then go to that channel."))
         Text(
-            "提示：验证码默认自动打码；可在设置页开启白名单、免打扰时段、隐藏正文等更精细的控制。",
+            tr("提示：验证码默认自动打码；可在设置页开启白名单、免打扰时段、隐藏正文等更精细的控制。", "Tip: verification codes are forwarded intact by default. Settings offers allowlists, quiet hours, hidden body and more."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

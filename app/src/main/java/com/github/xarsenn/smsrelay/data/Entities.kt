@@ -36,6 +36,21 @@ object TargetType {
         PUSHDEER to "PushDeer"
     )
 
+    val labelsEn = mapOf(
+        EMAIL to "Email (SMTP)",
+        WECOM to "WeCom group bot",
+        WECOM_APP to "WeCom app message",
+        DINGTALK to "DingTalk group bot",
+        FEISHU to "Feishu group bot",
+        GENERIC to "Custom Webhook",
+        NTFY to "ntfy",
+        TELEGRAM to "Telegram Bot",
+        SERVERCHAN to "ServerChan",
+        PUSHPLUS to "PushPlus",
+        BARK to "Bark (iOS push)",
+        PUSHDEER to "PushDeer"
+    )
+
     val all = listOf(
         EMAIL, WECOM, WECOM_APP, DINGTALK, FEISHU, GENERIC, NTFY,
         TELEGRAM, SERVERCHAN, PUSHPLUS, BARK, PUSHDEER
@@ -46,12 +61,14 @@ object RuleMode {
     const val REGEX = "REGEX"
     const val CONTAINS = "CONTAINS"
     val labels = mapOf(REGEX to "正则匹配", CONTAINS to "包含匹配")
+    val labelsEn = mapOf(REGEX to "Regex", CONTAINS to "Contains")
 }
 
 object RuleLogic {
     const val AND = "AND"
     const val OR = "OR"
     val labels = mapOf(AND to "且 (AND)", OR to "或 (OR)")
+    val labelsEn = mapOf(AND to "AND", OR to "OR")
 }
 
 @Entity(tableName = "targets")

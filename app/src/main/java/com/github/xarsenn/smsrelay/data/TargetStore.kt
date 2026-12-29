@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import com.github.xarsenn.smsrelay.ui.I18n
 
 /** 业务层唯一通道存取入口：写库前加密 configJson，读出时解密；密钥失效时降级不崩溃。 */
 class TargetStore(context: Context) {
@@ -37,7 +38,7 @@ class TargetStore(context: Context) {
     } catch (e: Exception) {
         _decryptError.value = true
         target.copy(
-            name = "${target.name}（密钥失效，请重新编辑）",
+            name = I18n.t("${target.name}（密钥失效，请重新编辑）", "${target.name} (key invalid; edit again)"),
             configJson = "{}"
         )
     }

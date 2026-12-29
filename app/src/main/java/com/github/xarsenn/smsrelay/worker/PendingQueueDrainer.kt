@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
+import com.github.xarsenn.smsrelay.ui.I18n
 
 /** 消费持久化待发队列：免打扰、断网与临时失败时保留并安排补发。 */
 class PendingQueueDrainer(context: Context) {
@@ -142,12 +143,15 @@ class PendingQueueDrainer(context: Context) {
                 db.logDao().insert(
                     LogEntity(
                         timestamp = System.currentTimeMillis(),
-                        sender = "转发流程",
-                        bodyPreview = "（已隐藏）",
-                        targetName = "转发流程",
+                        sender = I18n.t("转发流程", "Forwarding flow"),
+                        bodyPreview = I18n.t("（已隐藏）", "(hidden)"),
+                        targetName = I18n.t("转发流程", "Forwarding flow"),
                         targetType = "SYSTEM",
                         success = false,
-                        error = "队列清理：丢弃 $dropped 条超过 7 天或超出 500 条上限的待发短信"
+                        error = I18n.t(
+                            "队列清理：丢弃 $dropped 条超过 7 天或超出 500 条上限的待发短信",
+                            "Queue cleanup: dropped $dropped messages older than 7 days or beyond the 500-item cap"
+                        )
                     )
                 )
             }
@@ -167,8 +171,8 @@ class PendingQueueDrainer(context: Context) {
                     )
                 )
             }
-        } ?: throw IllegalStateException("待发队列写入超时")
-        if (inserted < 0) throw IllegalStateException("待发队列写入失败")
+        } ?: throw IllegalStateException(I18n.t("待发队列写入超时", "Pending queue write timed out"))
+        if (inserted < 0) throw IllegalStateException(I18n.t("待发队列写入失败", "Pending queue write failed"))
     }
 
     companion object {

@@ -31,6 +31,10 @@ object I18n {
     }
 
     fun t(zh: String, en: String): String = if (isEnglish()) en else zh
+
+    /** 数据层只存中文标签映射，英文映射由 UI 层按当前语言选择。 */
+    fun label(zh: Map<String, String>, en: Map<String, String>, key: String): String =
+        (if (isEnglish()) en[key] else zh[key]) ?: zh[key] ?: key
 }
 
 internal fun tr(zh: String, en: String): String = I18n.t(zh, en)

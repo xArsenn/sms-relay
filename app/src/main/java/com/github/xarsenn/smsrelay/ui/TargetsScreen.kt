@@ -80,11 +80,11 @@ fun TargetsScreen(
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("部分通道密钥无法解密", style = MaterialTheme.typography.titleSmall,
+                            Text(tr("部分通道密钥无法解密", "Some channel secrets cannot be decrypted"), style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "本机加密密钥已变化（常见于换机恢复或系统重置）。请点击对应通道的「编辑」，重新填入密码或机器人密钥并保存。",
+                                tr("本机加密密钥已变化（常见于换机恢复或系统重置）。请点击对应通道的「编辑」，重新填入密码或机器人密钥并保存。", "The local encryption key changed (common after a device restore or reset). Tap Edit on the affected channel and re-enter its password or bot secret."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -99,7 +99,7 @@ fun TargetsScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(target.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    TargetType.labels[target.type] ?: target.type,
+                                    I18n.label(TargetType.labels, TargetType.labelsEn, target.type),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -110,7 +110,7 @@ fun TargetsScreen(
                         }
                         if (target.template.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
-                            Text("独立消息模板", style = MaterialTheme.typography.bodySmall,
+                            Text(tr("独立消息模板", "Channel-specific template"), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary)
                         }
                         Spacer(Modifier.height(8.dp))
@@ -128,7 +128,7 @@ fun TargetsScreen(
             if (targets.isEmpty()) {
                 item {
                     Text(
-                        "还没有转发通道。点击右下角按钮，添加邮箱、企微群机器人/应用消息、钉钉/飞书群机器人、自定义 Webhook、ntfy、Telegram、Server 酱、PushPlus、Bark 或 PushDeer。",
+                        tr("还没有转发通道。点击右下角按钮，添加邮箱、企微群机器人/应用消息、钉钉/飞书群机器人、自定义 Webhook、ntfy、Telegram、Server 酱、PushPlus、Bark 或 PushDeer。", "No channels yet. Tap the button below to add email, WeCom bot/app, DingTalk or Feishu bot, custom Webhook, ntfy, Telegram, ServerChan, PushPlus, Bark or PushDeer."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -233,7 +233,7 @@ private fun TargetEditorDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
-                    label = { Text("通道名称") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    label = { Text(tr("通道名称", "Channel name")) }, singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -254,16 +254,16 @@ private fun TargetEditorDialog(
                                     else -> fields.filterKeys { it == "webhookUrl" }
                                 }
                             },
-                            label = { Text(TargetType.labels[t] ?: t) }
+                            label = { Text(I18n.label(TargetType.labels, TargetType.labelsEn, t)) }
                         )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
                 when (type) {
                     TargetType.EMAIL -> {
-                        field("smtpHost", "SMTP 服务器（如 smtp.qq.com）")
-                        field("smtpPort", "端口（SSL 465 / STARTTLS 587）")
-                        Text("加密方式：", style = MaterialTheme.typography.labelMedium)
+                        field("smtpHost", tr("SMTP 服务器（如 smtp.qq.com）", "SMTP server (e.g. smtp.qq.com)"))
+                        field("smtpPort", tr("端口（SSL 465 / STARTTLS 587）", "Port (SSL 465 / STARTTLS 587)"))
+                        Text(tr("加密方式：", "Encryption:"), style = MaterialTheme.typography.labelMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("SSL", "STARTTLS", "NONE").forEach { s ->
                                 FilterChip(
@@ -274,30 +274,30 @@ private fun TargetEditorDialog(
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        field("username", "账号（邮箱地址）")
-                        field("password", "密码或授权码", password = true)
-                        field("from", "发件人邮箱（留空同账号）")
-                        field("to", "收件人邮箱（多个用逗号分隔）")
-                        field("subject", "自定义邮件主题（留空=短信转发：{sender}）")
+                        field("username", tr("账号（邮箱地址）", "Account (email address)"))
+                        field("password", tr("密码或授权码", "Password or app-specific password"), password = true)
+                        field("from", tr("发件人邮箱（留空同账号）", "From address (blank = account)"))
+                        field("to", tr("收件人邮箱（多个用逗号分隔）", "Recipients (comma-separated)"))
+                        field("subject", tr("自定义邮件主题（留空=短信转发：{sender}）", "Custom subject (blank = SMS from {sender})"))
                     }
-                    TargetType.WECOM -> field("webhookUrl", "企业微信机器人 Webhook URL")
+                    TargetType.WECOM -> field("webhookUrl", tr("企业微信机器人 Webhook URL", "WeCom bot Webhook URL"))
                     TargetType.WECOM_APP -> {
-                        field("corpId", "企业 ID（CorpID）")
-                        field("secret", "应用 Secret", password = true)
-                        field("agentId", "应用 AgentID")
-                        field("toUser", "接收成员（默认 @all，多个用 | 分隔）")
+                        field("corpId", tr("企业 ID（CorpID）", "Corp ID (CorpID)"))
+                        field("secret", tr("应用 Secret", "App Secret"), password = true)
+                        field("agentId", tr("应用 AgentID", "App AgentID"))
+                        field("toUser", tr("接收成员（默认 @all，多个用 | 分隔）", "Recipients (default @all, separate with |)"))
                     }
                     TargetType.DINGTALK -> {
-                        field("webhookUrl", "钉钉机器人 Webhook URL")
-                        field("secret", "加签密钥（未开启加签可留空）")
+                        field("webhookUrl", tr("钉钉机器人 Webhook URL", "DingTalk bot Webhook URL"))
+                        field("secret", tr("加签密钥（未开启加签可留空）", "Signing secret (leave blank if signing is off)"))
                     }
                     TargetType.FEISHU -> {
-                        field("webhookUrl", "飞书机器人 Webhook URL")
-                        field("secret", "签名密钥（未开启签名可留空）")
+                        field("webhookUrl", tr("飞书机器人 Webhook URL", "Feishu bot Webhook URL"))
+                        field("secret", tr("签名密钥（未开启签名可留空）", "Signing secret (leave blank if signing is off)"))
                     }
                     TargetType.GENERIC -> {
                         field("webhookUrl", "Webhook URL")
-                        Text("请求方式：", style = MaterialTheme.typography.labelMedium)
+                        Text(tr("请求方式：", "Method:"), style = MaterialTheme.typography.labelMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("POST", "GET").forEach { m ->
                                 FilterChip(
@@ -308,55 +308,55 @@ private fun TargetEditorDialog(
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        field("headers", "自定义请求头（每行 Key: Value，可留空）", singleLine = false)
-                        field("payloadTemplate", "自定义 JSON 请求体 / GET 查询参数（可留空，支持 {content} {sender} {body} {timestamp} {device} {sim}）", singleLine = false)
+                        field("headers", tr("自定义请求头（每行 Key: Value，可留空）", "Custom headers (one Key: Value per line, optional)"), singleLine = false)
+                        field("payloadTemplate", tr("自定义 JSON 请求体 / GET 查询参数（可留空，支持 {content} {sender} {body} {timestamp} {device} {sim}）", "Custom JSON body / GET params (optional; supports {content} {sender} {body} {timestamp} {device} {sim})"), singleLine = false)
                     }
                     TargetType.NTFY -> {
-                        field("serverUrl", "ntfy 服务地址（如 https://ntfy.sh）")
-                        field("topic", "topic 名称")
-                        field("token", "访问令牌（可选）", password = true)
+                        field("serverUrl", tr("ntfy 服务地址（如 https://ntfy.sh）", "ntfy server (e.g. https://ntfy.sh)"))
+                        field("topic", tr("topic 名称", "Topic name"))
+                        field("token", tr("访问令牌（可选）", "Access token (optional)"), password = true)
                     }
                     TargetType.TELEGRAM -> {
                         field("botToken", "Bot Token")
                         field("chatId", "Chat ID")
                     }
-                    TargetType.SERVERCHAN -> field("sendKey", "Server 酱 SendKey")
+                    TargetType.SERVERCHAN -> field("sendKey", tr("Server 酱 SendKey", "ServerChan SendKey"))
                     TargetType.PUSHPLUS -> {
                         field("token", "PushPlus Token")
-                        field("topic", "群组编码（可选）")
+                        field("topic", tr("群组编码（可选）", "Group code (optional)"))
                     }
                     TargetType.BARK -> {
-                        field("serverUrl", "Bark 服务地址（默认 https://api.day.app）")
-                        field("deviceKey", "Device Key（Bark App 中复制）", password = true)
-                        field("title", "通知标题（留空用默认标题）")
-                        field("sound", "推送音效（可选，如 bell、alarm）")
-                        field("icon", "通知图标 URL（可选）")
-                        field("group", "通知分组（默认 SmsRelay）")
+                        field("serverUrl", tr("Bark 服务地址（默认 https://api.day.app）", "Bark server (default https://api.day.app)"))
+                        field("deviceKey", tr("Device Key（Bark App 中复制）", "Device Key (copy from the Bark app)"), password = true)
+                        field("title", tr("通知标题（留空用默认标题）", "Notification title (blank = default)"))
+                        field("sound", tr("推送音效（可选，如 bell、alarm）", "Sound (optional, e.g. bell, alarm)"))
+                        field("icon", tr("通知图标 URL（可选）", "Notification icon URL (optional)"))
+                        field("group", tr("通知分组（默认 SmsRelay）", "Notification group (default SmsRelay)"))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.Checkbox(
                                 checked = fields["isArchive"] == "1",
                                 onCheckedChange = { fields = fields + ("isArchive" to if (it) "1" else "0") }
                             )
-                            Text("自动归档到 Bark 历史记录")
+                            Text(tr("自动归档到 Bark 历史记录", "Auto-archive in Bark history"))
                         }
                         Spacer(Modifier.height(8.dp))
                     }
                     TargetType.PUSHDEER -> {
-                        field("serverUrl", "PushDeer 服务地址（默认 https://api2.pushdeer.com）")
+                        field("serverUrl", tr("PushDeer 服务地址（默认 https://api2.pushdeer.com）", "PushDeer server (default https://api2.pushdeer.com)"))
                         field("pushKey", "PushDeer PushKey", password = true)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = template, onValueChange = { template = it },
-                    label = { Text("通道独立模板（留空用全局模板）") },
-                    supportingText = { Text("变量：{sender} {body} {time} {device} {sim}") },
+                    label = { Text(tr("通道独立模板（留空用全局模板）", "Channel template (blank = global template)")) },
+                    supportingText = { Text(tr("变量：{sender} {body} {time} {device} {sim}", "Variables: {sender} {body} {time} {device} {sim}")) },
                     singleLine = false, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(checked = enabled, onCheckedChange = { enabled = it })
-                    Text("启用此通道")
+                    Text(tr("启用此通道", "Enable this channel"))
                 }
             }
         },
@@ -416,7 +416,7 @@ private fun TargetEditorDialog(
                     onSave(
                         TargetEntity(
                             id = initial?.id ?: 0,
-                            name = name.ifBlank { TargetType.labels[type] ?: "通道" },
+                            name = name.ifBlank { I18n.label(TargetType.labels, TargetType.labelsEn, type) },
                             type = type,
                             configJson = config.toJson(),
                             enabled = enabled,

@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import androidx.core.content.ContextCompat
+import com.github.xarsenn.smsrelay.ui.I18n
 
 enum class StatusAction {
     SMS_PERMISSION, NOTIFICATION_PERMISSION, CALL_LOG_PERMISSION, BATTERY_OPTIMIZATION, EXACT_ALARM,
@@ -48,7 +49,11 @@ object StatusDiagnostics {
     private fun miuiOpDetail(context: Context, code: Int, allowedText: String, hint: String): Pair<Boolean, String> {
         val mode = miuiOpMode(context, code)
         if (mode == null || mode == 0 || mode == 3) return true to allowedText
-        val restricted = if (mode == 4) "可能受限（仅前台允许，后台广播可能被拦截）" else "可能受限（appop mode=$mode）"
+        val restricted = if (mode == 4) {
+            I18n.t("可能受限（仅前台允许，后台广播可能被拦截）", "Possibly restricted (foreground only; background broadcasts may be dropped)")
+        } else {
+            I18n.t("可能受限（appop mode=$mode）", "Possibly restricted (appop mode=$mode)")
+        }
         return false to "$restricted，$hint"
     }
 
@@ -68,28 +73,31 @@ object StatusDiagnostics {
         val smsOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) ==
             PackageManager.PERMISSION_GRANTED
         checks += StatusCheck(
-            "短信接收权限", smsOk,
-            if (smsOk) "已授予，可以监听短信广播" else "未授予，无法接收短信",
+            I18n.t("短信接收权限", "SMS permission"), smsOk,
+            if (smsOk) I18n.t("已授予，可以监听短信广播", "Granted; SMS broadcasts can be received")
+            else I18n.t("未授予，无法接收短信", "Not granted; incoming SMS cannot be received"),
             if (smsOk) null else StatusAction.SMS_PERMISSION
         )
 
         val (miuiSmsOk, miuiSmsDetail) = miuiOpDetail(
             context, 10018,
-            "验证码/服务号短信可正常接收",
-            "验证码短信可能被 MIUI 拦截，请在应用权限中开启「通知类短信」"
+            I18n.t("验证码/服务号短信可正常接收", "Verification and service SMS can be received"),
+            I18n.t("验证码短信可能被 MIUI 拦截，请在应用权限中开启「通知类短信」",
+                "MIUI may block OTP SMS; enable Notification SMS in app permissions")
         )
         checks += StatusCheck(
-            "MIUI 通知类短信", miuiSmsOk, miuiSmsDetail,
+            I18n.t("MIUI 通知类短信", "MIUI notification SMS"), miuiSmsOk, miuiSmsDetail,
             if (miuiSmsOk) null else StatusAction.MIUI_NOTIFICATION_SMS
         )
 
         val (miuiAutoStartOk, miuiAutoDetail) = miuiOpDetail(
             context, 10008,
-            "后台未运行时也能被短信广播拉起",
-            "应用未在后台时短信广播可能被系统丢弃，请开启「自启动」"
+            I18n.t("后台未运行时也能被短信广播拉起", "SMS broadcasts can wake the app when it is not running"),
+            I18n.t("应用未在后台时短信广播可能被系统丢弃，请开启「自启动」",
+                "The system may drop SMS broadcasts; enable Autostart")
         )
         checks += StatusCheck(
-            "MIUI 自启动", miuiAutoStartOk, miuiAutoDetail,
+            I18n.t("MIUI 自启动", "MIUI autostart"), miuiAutoStartOk, miuiAutoDetail,
             if (miuiAutoStartOk) null else StatusAction.MIUI_AUTO_START
         )
 
@@ -97,8 +105,9 @@ object StatusDiagnostics {
             val notifOk = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
             checks += StatusCheck(
-                "通知权限", notifOk,
-                if (notifOk) "失败提醒与一键重发可正常弹出" else "未授予，转发失败时不会有通知",
+                I18n.t("通知权限", "Notification permission"), notifOk,
+                if (notifOk) I18n.t("失败提醒与一键重发可正常弹出", "Failure alerts and one-tap resend can be shown")
+                else I18n.t("未授予，转发失败时不会有通知", "Not granted; no failure notifications will appear"),
                 if (notifOk) null else StatusAction.NOTIFICATION_PERMISSION
             )
         }
@@ -107,8 +116,9 @@ object StatusDiagnostics {
             val callOk = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
                 PackageManager.PERMISSION_GRANTED
             checks += StatusCheck(
-                "通话记录权限", callOk,
-                if (callOk) "已授予，可以转发未接来电" else "未授予，未接来电转发不会生效",
+                I18n.t("通话记录权限", "Call log permission"), callOk,
+                if (callOk) I18n.t("已授予，可以转发未接来电", "Granted; missed calls can be forwarded")
+                else I18n.t("未授予，未接来电转发不会生效", "Not granted; missed-call forwarding is disabled"),
                 if (callOk) null else StatusAction.CALL_LOG_PERMISSION
             )
         }
@@ -116,31 +126,36 @@ object StatusDiagnostics {
         val power = context.getSystemService(PowerManager::class.java)
         val batteryOk = power == null || power.isIgnoringBatteryOptimizations(context.packageName)
         checks += StatusCheck(
-            "电池优化白名单", batteryOk,
-            if (batteryOk) "已忽略电池优化" else "未加入白名单，后台广播/闹钟可能被拦截",
+            I18n.t("电池优化白名单", "Battery optimization"), batteryOk,
+            if (batteryOk) I18n.t("已忽略电池优化", "Battery optimization is ignored")
+            else I18n.t("未加入白名单，后台广播/闹钟可能被拦截", "Not whitelisted; background broadcasts/alarms may be blocked"),
             if (batteryOk) null else StatusAction.BATTERY_OPTIMIZATION
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val alarmOk = exactAlarmGranted(context)
             checks += StatusCheck(
-                "精确闹钟权限", alarmOk,
-                if (alarmOk) "免打扰结束后可准时补发" else "未授予，免打扰补发可能被系统延迟",
+                I18n.t("精确闹钟权限", "Exact alarm permission"), alarmOk,
+                if (alarmOk) I18n.t("免打扰结束后可准时补发", "Quiet-hours catch-up will run on time")
+                else I18n.t("未授予，免打扰补发可能被系统延迟", "Not granted; quiet-hours catch-up may be delayed"),
                 if (alarmOk) null else StatusAction.EXACT_ALARM
             )
         }
 
         checks += StatusCheck(
-            "转发通道", targetCount > 0,
-            if (targetCount > 0) "已配置 $targetCount 个通道" else "尚未配置任何通道，请先到「通道」页添加"
+            I18n.t("转发通道", "Forwarding channels"), targetCount > 0,
+            if (targetCount > 0) I18n.t("已配置 $targetCount 个通道", "$targetCount channels configured")
+            else I18n.t("尚未配置任何通道，请先到「通道」页添加", "No channels yet; add one on the Channels tab")
         )
         checks += StatusCheck(
-            "规则绑定", boundRuleCount > 0,
-            if (boundRuleCount > 0) "有 $boundRuleCount 条启用规则已绑定通道" else "没有启用规则绑定可用通道，请到「规则」页勾选"
+            I18n.t("规则绑定", "Rule bindings"), boundRuleCount > 0,
+            if (boundRuleCount > 0) I18n.t("有 $boundRuleCount 条启用规则已绑定通道", "$boundRuleCount enabled rules are bound to channels")
+            else I18n.t("没有启用规则绑定可用通道，请到「规则」页勾选", "No enabled rule has usable channels; check the Rules tab")
         )
         checks += StatusCheck(
-            "待发队列", pendingCount == 0,
-            if (pendingCount == 0) "无待补发短信" else "有 $pendingCount 条短信等待补发（免打扰或暂态失败）"
+            I18n.t("待发队列", "Pending queue"), pendingCount == 0,
+            if (pendingCount == 0) I18n.t("无待补发短信", "No messages waiting")
+            else I18n.t("有 $pendingCount 条短信等待补发（免打扰或暂态失败）", "$pendingCount messages waiting (quiet hours or temporary failure)")
         )
         return checks
     }

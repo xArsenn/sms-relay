@@ -3,6 +3,7 @@ package com.github.xarsenn.smsrelay.data
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
+import com.github.xarsenn.smsrelay.ui.I18n
 
 /** 配置导入导出：导出时脱敏所有密钥（含 Webhook URL 参数与认证请求头），导入时保留同名通道的原密钥。 */
 object ConfigBackup {
@@ -66,8 +67,8 @@ object ConfigBackup {
         prefs: Preferences
     ): String {
         val root = JSONObject(json)
-        require(root.optString("app") == "sms-relay") { "不是 SmsRelay 导出的配置文件" }
-        require(root.optInt("version", 1) <= 4) { "配置文件版本过新" }
+        require(root.optString("app") == "sms-relay") { I18n.t("不是 SmsRelay 导出的配置文件", "Not an SmsRelay export file") }
+        require(root.optInt("version", 1) <= 4) { I18n.t("配置文件版本过新", "Config file version is too new") }
 
         val existingTargets = store.observeAll().first()
         var targetCount = 0
@@ -75,7 +76,7 @@ object ConfigBackup {
         val idByExportId = mutableMapOf<Long, Long>()
         for (i in 0 until targetArray.length()) {
             val o = targetArray.optJSONObject(i) ?: continue
-            val name = o.optString("name", "导入通道")
+            val name = o.optString("name", I18n.t("导入通道", "Imported channel"))
             val type = o.optString("type")
             if (type !in TargetType.all) continue
             val incoming = runCatching { JSONObject(o.optString("configJson", "{}")) }.getOrNull() ?: continue
@@ -119,7 +120,7 @@ object ConfigBackup {
         val ruleArray = root.optJSONArray("rules") ?: JSONArray()
         for (i in 0 until ruleArray.length()) {
             val o = ruleArray.optJSONObject(i) ?: continue
-            val name = o.optString("name", "导入规则")
+            val name = o.optString("name", I18n.t("导入规则", "Imported rule"))
             val oldIds = runCatching { JSONArray(o.optString("targetIdsJson", "[]")) }.getOrDefault(JSONArray())
             val mapped = JSONArray()
             for (j in 0 until oldIds.length()) {
@@ -152,7 +153,10 @@ object ConfigBackup {
         }
 
         root.optJSONObject("preferences")?.let { prefs.importPrefs(it) }
-        return "已导入 $ruleCount 条规则、$targetCount 个通道（密钥留空的通道已保留原密钥）"
+        return I18n.t(
+            "已导入 $ruleCount 条规则、$targetCount 个通道（密钥留空的通道已保留原密钥）",
+            "Imported $ruleCount rules and $targetCount channels (blank secrets kept existing keys)"
+        )
     }
 
     /** 供单元测试与导出共用：脱敏配置 JSON 中所有敏感字段。 */

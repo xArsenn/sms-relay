@@ -19,6 +19,7 @@ import com.github.xarsenn.smsrelay.worker.PendingQueueDrainer
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.github.xarsenn.smsrelay.ui.I18n
 
 class MainViewModel(private val db: SmsRelayDatabase, context: Context) : ViewModel() {
     // 只持有 applicationContext，不会泄漏 Activity；Lint 的 StaticFieldLeak 为误报
@@ -63,7 +64,7 @@ class MainViewModel(private val db: SmsRelayDatabase, context: Context) : ViewMo
         viewModelScope.launch {
             val result = runCatching {
                 ForwardDispatcher(context).previewRules(sender, body, simLabel)
-            }.getOrElse { "试跑失败：${it.message}" }
+            }.getOrElse { tr("试跑失败：${it.message}", "Dry run failed: ${it.message}") }
             onResult(result)
         }
 
@@ -99,7 +100,7 @@ class MainViewModel(private val db: SmsRelayDatabase, context: Context) : ViewMo
 
     fun importConfig(json: String, onResult: (String?) -> Unit) = viewModelScope.launch {
         val message = runCatching { ConfigBackup.importJson(json, db, store, preferences) }
-            .getOrElse { "导入失败：${it.message}" }
+            .getOrElse { tr("导入失败：${it.message}", "Import failed: ${it.message}") }
         settingsVersion.intValue++
         onResult(message)
     }
@@ -108,7 +109,8 @@ class MainViewModel(private val db: SmsRelayDatabase, context: Context) : ViewMo
         runCatching {
             ForwardDispatcher(context).dispatch(
                 sender = "10086",
-                body = "【测试】这是一条模拟短信，用于验证当前规则与转发通道。",
+                body = tr("【测试】这是一条模拟短信，用于验证当前规则与转发通道。",
+                    "[Test] A simulated SMS to verify current rules and channels."),
                 timestamp = System.currentTimeMillis(),
                 simLabel = "卡 1"
             )

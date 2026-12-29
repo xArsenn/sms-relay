@@ -10,6 +10,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import com.github.xarsenn.smsrelay.ui.I18n
 
 /** 使用 Android Keystore 中的 AES-256-GCM 密钥加密通道配置（密码、机器人密钥等）。 */
 class SecretBox {
@@ -30,7 +31,7 @@ class SecretBox {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(spec)
         generator.generateKey()
-    }.getOrElse { throw DecryptException("本机加密密钥不可用：${it.message}") }
+    }.getOrElse { throw DecryptException(I18n.t("本机加密密钥不可用：${it.message}", "Device encryption key unavailable: ${it.message}")) }
 
     fun encrypt(plain: String): String {
         if (plain.isEmpty() || plain.startsWith(PREFIX)) return plain
@@ -45,8 +46,8 @@ class SecretBox {
         if (!stored.startsWith(PREFIX)) return stored
         val raw = runCatching {
             Base64.decode(stored.substring(PREFIX.length), Base64.NO_WRAP)
-        }.getOrElse { throw DecryptException("通道配置编码损坏") }
-        if (raw.size <= GCM_IV_LENGTH) throw DecryptException("通道配置数据不完整")
+        }.getOrElse { throw DecryptException(I18n.t("通道配置编码损坏", "Channel config encoding is corrupt")) }
+        if (raw.size <= GCM_IV_LENGTH) throw DecryptException(I18n.t("通道配置数据不完整", "Channel config data is incomplete"))
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(
@@ -59,7 +60,8 @@ class SecretBox {
                 StandardCharsets.UTF_8
             )
         } catch (e: GeneralSecurityException) {
-            throw DecryptException("本机加密密钥已变化，无法读取该通道密钥，请重新编辑并保存")
+            throw DecryptException(I18n.t("本机加密密钥已变化，无法读取该通道密钥，请重新编辑并保存",
+            "Device key changed; this channel secret cannot be read. Edit and save it again."))
         }
     }
 

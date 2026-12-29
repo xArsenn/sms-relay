@@ -43,6 +43,7 @@ import com.github.xarsenn.smsrelay.data.RuleLogic
 import com.github.xarsenn.smsrelay.data.RuleMode
 import com.github.xarsenn.smsrelay.data.TargetEntity
 import org.json.JSONArray
+import com.github.xarsenn.smsrelay.ui.I18n
 
 private data class RulePreset(
     val name: String,
@@ -58,6 +59,11 @@ private val RULE_PRESETS = listOf(
 )
 
 private val WEEKDAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "日")
+private val WEEKDAY_LABELS_EN = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+private fun weekdaysText(days: Set<Int>): String =
+    if (I18n.isEnglish()) days.sorted().joinToString(", ") { WEEKDAY_LABELS_EN[it - 1] }
+    else "周" + days.sorted().joinToString("") { WEEKDAY_LABELS[it - 1] }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,7 +100,7 @@ fun RulesScreen(
                 }
             }
             Text(
-                "规则按优先级从小到大依次匹配，支持正则/包含、排除关键字、AND/OR 组合、生效时段与星期、分组管理；「命中即停」可阻止后续规则继续转发。",
+                tr("规则按优先级从小到大依次匹配，支持正则/包含、排除关键字、AND/OR 组合、生效时段与星期、分组管理；「命中即停」可阻止后续规则继续转发。", "Rules are matched by ascending priority: regex or substring, exclude keywords, AND/OR logic, active time window and weekdays, grouping. Stop-on-match prevents later rules from forwarding."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
@@ -115,31 +121,31 @@ fun RulesScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 buildString {
-                                    if (rule.groupName.isNotBlank()) append("分组：${rule.groupName} · ")
-                                    append(RuleMode.labels[rule.matchMode] ?: "正则匹配")
-                                    append(" · 优先级 ${rule.priority}")
+                                    if (rule.groupName.isNotBlank()) append(tr("分组：${rule.groupName} · ", "Group: ${rule.groupName} · "))
+                                    append(I18n.label(RuleMode.labels, RuleMode.labelsEn, rule.matchMode))
+                                    append(tr(" · 优先级 ${rule.priority}", " · Priority ${rule.priority}"))
                                     if (rule.senderPattern.isNotBlank() && rule.bodyPattern.isNotBlank()) {
-                                        append(" · ${RuleLogic.labels[rule.matchLogic] ?: "且"}")
+                                        append(" · ${I18n.label(RuleLogic.labels, RuleLogic.labelsEn, rule.matchLogic)}")
                                     }
                                     if (rule.simPattern.isNotBlank()) append(" · ${rule.simPattern}")
-                                    if (rule.stopOnMatch) append(" · 命中即停")
+                                    if (rule.stopOnMatch) append(tr(" · 命中即停", " · Stop on match"))
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                "发件人：${rule.senderPattern.ifBlank { "任意" }}",
+                                tr("发件人：${rule.senderPattern.ifBlank { "任意" }}", "Sender: ${rule.senderPattern.ifBlank { "Any" }}"),
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "正文：${rule.bodyPattern.ifBlank { "任意" }}",
+                                tr("正文：${rule.bodyPattern.ifBlank { "任意" }}", "Body: ${rule.bodyPattern.ifBlank { "Any" }}"),
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             if (rule.excludePattern.isNotBlank()) {
                                 Text(
-                                    "排除：${rule.excludePattern}",
+                                    tr("排除：${rule.excludePattern}", "Exclude: ${rule.excludePattern}"),
                                     style = MaterialTheme.typography.bodySmall,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
@@ -151,18 +157,18 @@ fun RulesScreen(
                                 val days = com.github.xarsenn.smsrelay.data.RuleSchedule.parseWeekdays(rule.weekdays)
                                 if (days.isNotEmpty()) {
                                     if (isNotEmpty()) append(" · ")
-                                    append("周${days.sorted().joinToString("") { WEEKDAY_LABELS[it - 1] }}")
+                                    append(weekdaysText(days))
                                 }
                             }
                             if (schedule.isNotBlank()) {
-                                Text("生效时间：$schedule", style = MaterialTheme.typography.bodySmall,
+                                Text(tr("生效时间：$schedule", "Active: $schedule"), style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             val targetNames = rule.targetIds().mapNotNull { id ->
                                 targets.firstOrNull { it.id == id }?.name
                             }
                             Text(
-                                "目标通道：${if (targetNames.isEmpty()) "未选择" else targetNames.joinToString("、")}",
+                                tr("目标通道：${if (targetNames.isEmpty()) "未选择" else targetNames.joinToString("、")}", "Targets: ${if (targetNames.isEmpty()) "None" else targetNames.joinToString(", ")}"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -213,18 +219,18 @@ private fun DryRunDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = sender, onValueChange = { sender = it },
-                    label = { Text("模拟发件人") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    label = { Text(tr("模拟发件人", "Sender")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = body, onValueChange = { body = it },
-                    label = { Text("模拟正文") }, modifier = Modifier.fillMaxWidth())
+                    label = { Text(tr("模拟正文", "Body")) }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
-                Text("模拟 SIM 卡：", style = MaterialTheme.typography.labelMedium)
+                Text(tr("模拟 SIM 卡：", "SIM:"), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("卡 1", "卡 2", "").forEach { label ->
                         FilterChip(
                             selected = sim == label,
                             onClick = { sim = label },
-                            label = { Text(label.ifBlank { "不限" }) }
+                            label = { Text(label.ifBlank { tr("不限", "Any") }) }
                         )
                     }
                 }
@@ -314,7 +320,7 @@ private fun RuleEditorDialog(
                         FilterChip(
                             selected = matchMode == mode,
                             onClick = { matchMode = mode },
-                            label = { Text(RuleMode.labels[mode] ?: mode) }
+                            label = { Text(I18n.label(RuleMode.labels, RuleMode.labelsEn, mode)) }
                         )
                     }
                 }
@@ -325,7 +331,7 @@ private fun RuleEditorDialog(
                         FilterChip(
                             selected = matchLogic == logic,
                             onClick = { matchLogic = logic },
-                            label = { Text(RuleLogic.labels[logic] ?: logic) }
+                            label = { Text(I18n.label(RuleLogic.labels, RuleLogic.labelsEn, logic)) }
                         )
                     }
                 }
@@ -333,56 +339,56 @@ private fun RuleEditorDialog(
                 OutlinedTextField(
                     value = sender, onValueChange = { sender = it },
                     label = {
-                        Text(if (matchMode == RuleMode.CONTAINS) "发件人包含（留空=任意）" else "发件人正则（留空=任意）")
+                        Text(if (matchMode == RuleMode.CONTAINS) tr("发件人包含（留空=任意）", "Sender contains (blank = any)") else tr("发件人正则（留空=任意）", "Sender regex (blank = any)"))
                     },
-                    supportingText = if (senderInvalid) ({ Text("正则表达式不合法") }) else null,
+                    supportingText = if (senderInvalid) ({ Text(tr("正则表达式不合法", "Invalid regex")) }) else null,
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = body, onValueChange = { body = it },
                     label = {
-                        Text(if (matchMode == RuleMode.CONTAINS) "正文包含（留空=任意）" else "正文正则（留空=任意）")
+                        Text(if (matchMode == RuleMode.CONTAINS) tr("正文包含（留空=任意）", "Body contains (blank = any)") else tr("正文正则（留空=任意）", "Body regex (blank = any)"))
                     },
-                    supportingText = if (bodyInvalid) ({ Text("正则表达式不合法") }) else null,
+                    supportingText = if (bodyInvalid) ({ Text(tr("正则表达式不合法", "Invalid regex")) }) else null,
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = exclude, onValueChange = { exclude = it },
                     label = {
-                        Text(if (matchMode == RuleMode.CONTAINS) "排除关键字（命中则不转发）" else "排除正则（命中则不转发）")
+                        Text(if (matchMode == RuleMode.CONTAINS) tr("排除关键字（命中则不转发）", "Exclude keywords (drop on match)") else tr("排除正则（命中则不转发）", "Exclude regex (drop on match)"))
                     },
-                    supportingText = if (excludeInvalid) ({ Text("正则表达式不合法") }) else null,
+                    supportingText = if (excludeInvalid) ({ Text(tr("正则表达式不合法", "Invalid regex")) }) else null,
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = priority, onValueChange = { priority = it },
-                    label = { Text("优先级（数字越小越先执行）") },
-                    supportingText = if (priorityInvalid) ({ Text("请输入整数") }) else null,
+                    label = { Text(tr("优先级（数字越小越先执行）", "Priority (lower runs first)")) },
+                    supportingText = if (priorityInvalid) ({ Text(tr("请输入整数", "Enter an integer")) }) else null,
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = simPattern, onValueChange = { simPattern = it },
-                    label = { Text("SIM 卡条件（如 卡 1，多个用逗号分隔，留空=不限）") },
+                    label = { Text(tr("SIM 卡条件（如 卡 1，多个用逗号分隔，留空=不限）", "SIM condition (e.g. SIM 1, comma-separated, blank = any)")) },
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
-                Text("单规则生效时段（留空=全天，支持跨午夜）：", style = MaterialTheme.typography.labelMedium)
+                Text(tr("单规则生效时段（留空=全天，支持跨午夜）：", "Active time window (blank = all day, overnight allowed):"), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = timeStart, onValueChange = { timeStart = it },
-                        label = { Text("开始 HH:mm") }, singleLine = true, modifier = Modifier.weight(1f)
+                        label = { Text(tr("开始 HH:mm", "Start HH:mm")) }, singleLine = true, modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = timeEnd, onValueChange = { timeEnd = it },
-                        label = { Text("结束 HH:mm") }, singleLine = true, modifier = Modifier.weight(1f)
+                        label = { Text(tr("结束 HH:mm", "End HH:mm")) }, singleLine = true, modifier = Modifier.weight(1f)
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("生效星期（不选=每天）：", style = MaterialTheme.typography.labelMedium)
+                Text(tr("生效星期（不选=每天）：", "Active weekdays (none = every day):"), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     WEEKDAY_LABELS.forEachIndexed { idx, label ->
                         val day = idx + 1
@@ -405,7 +411,7 @@ private fun RuleEditorDialog(
                 Text(tr("转发到以下通道：", "Forward via:"), style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(4.dp))
                 if (targets.isEmpty()) {
-                    Text("还没有配置通道，请先在「通道」页添加一个。", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("还没有配置通道，请先在「通道」页添加一个。", "No channels yet. Add one on the Targets tab first."), style = MaterialTheme.typography.bodySmall)
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         targets.forEach { target ->
@@ -434,7 +440,7 @@ private fun RuleEditorDialog(
                     onSave(
                         RuleEntity(
                             id = initial?.id ?: 0,
-                            name = name.ifBlank { "未命名规则" },
+                            name = name.ifBlank { tr("未命名规则", "Untitled rule") },
                             senderPattern = sender.trim(),
                             bodyPattern = body.trim(),
                             excludePattern = exclude.trim(),

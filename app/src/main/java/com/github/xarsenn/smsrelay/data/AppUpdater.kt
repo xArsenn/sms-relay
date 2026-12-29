@@ -13,6 +13,7 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import com.github.xarsenn.smsrelay.ui.I18n
 
 /** 从 GitHub Releases 检查并下载正式版 APK，供应用内一键更新。 */
 object AppUpdater {
@@ -78,8 +79,8 @@ object AppUpdater {
         file.parentFile?.mkdirs()
         if (file.exists()) file.delete()
         val response = client.newCall(Request.Builder().url(url).build()).execute()
-        if (!response.isSuccessful) throw IllegalStateException("下载失败：HTTP ${response.code}")
-        val source = response.body ?: throw IllegalStateException("下载响应为空")
+        if (!response.isSuccessful) throw IllegalStateException(I18n.t("下载失败：HTTP ${response.code}", "Download failed: HTTP ${response.code}"))
+        val source = response.body ?: throw IllegalStateException(I18n.t("下载响应为空", "Empty download response"))
         val total = source.contentLength()
         var downloaded = 0L
         var lastPercent = -1
@@ -101,17 +102,19 @@ object AppUpdater {
                 }
             }
         }
-        if (file.length() < 100_000L) throw IllegalStateException("下载文件异常，请重试")
+        if (file.length() < 100_000L) throw IllegalStateException(I18n.t("下载文件异常，请重试", "Downloaded file looks invalid; please retry"))
         if (expectedSha256.isNotBlank()) {
             val actual = sha256(file)
             if (!actual.equals(expectedSha256, ignoreCase = true)) {
                 file.delete()
-                throw IllegalStateException("更新包校验失败（SHA-256 不匹配），已拒绝安装")
+                throw IllegalStateException(I18n.t("更新包校验失败（SHA-256 不匹配），已拒绝安装",
+                    "Update integrity check failed (SHA-256 mismatch); installation blocked"))
             }
         }
         if (!verifyApkSignature(context, file)) {
             file.delete()
-            throw IllegalStateException("更新包签名与当前应用不一致，已拒绝安装")
+            throw IllegalStateException(I18n.t("更新包签名与当前应用不一致，已拒绝安装",
+                    "Update signature differs from the installed app; installation blocked"))
         }
         file
     }

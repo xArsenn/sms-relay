@@ -32,6 +32,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import com.github.xarsenn.smsrelay.ui.I18n
 
 data class ForwardPayload(
     val sender: String,
@@ -157,7 +158,10 @@ private fun jsonEscape(value: String): String {
 /** 部分机器人网关在异常时返回 HTML 或空响应，转成可读错误而不是原始 JSONException */
 private fun parseResponseObject(text: String, platform: String): JSONObject =
     runCatching { JSONObject(text) }.getOrElse {
-        throw ForwardException("$platform 返回非 JSON 响应: ${text.take(160).ifBlank { "(空响应)" }}")
+        throw ForwardException(I18n.t(
+            "$platform 返回非 JSON 响应: ${text.take(160).ifBlank { "(空响应)" }}",
+            "$platform returned a non-JSON response: ${text.take(160).ifBlank { "(empty response)" }}"
+        ))
     }
 
 object WecomForwarder : MessageForwarder {
@@ -169,9 +173,10 @@ object WecomForwarder : MessageForwarder {
             .put("text", JSONObject().put("content", content))
             .toString()
         val response = postJson(config.webhookUrl, json)
-        val o = parseResponseObject(response, "企业微信")
+        val o = parseResponseObject(response, I18n.t("企业微信", "WeCom"))
         if (o.optInt("errcode", -1) != 0) {
-            throw ForwardException("企业微信返回: ${o.optString("errmsg", response)}")
+            throw ForwardException(I18n.t("企业微信返回: ${o.optString("errmsg", response)}",
+                "WeCom returned: ${o.optString("errmsg", response)}"))
         }
     }
 }
@@ -192,10 +197,11 @@ object WecomAppForwarder : MessageForwarder {
             }
         }
         val url = "$API/gettoken?corpid=${encode(corpId)}&corpsecret=${encode(secret)}"
-        val o = parseResponseObject(getText(url), "企业微信应用")
+        val o = parseResponseObject(getText(url), I18n.t("企业微信应用", "WeCom app"))
         val token = o.optString("access_token")
         if (o.optInt("errcode", -1) != 0 || token.isBlank()) {
-            throw ForwardException("企业微信获取 token 失败: ${o.optString("errmsg", "未知错误")}")
+            throw ForwardException(I18n.t("企业微信获取 token 失败: ${o.optString("errmsg", "未知错误")}",
+                "WeCom token request failed: ${o.optString("errmsg", "unknown error")}"))
         }
         synchronized(this) {
             cachedCorpId = corpId
@@ -212,7 +218,7 @@ object WecomAppForwarder : MessageForwarder {
         val secret = config.secret.trim()
         val agentId = config.agentId.trim()
         require(corpId.isNotEmpty() && secret.isNotEmpty() && agentId.isNotEmpty()) {
-            "企业微信应用消息需要 CorpID、Secret 与 AgentID"
+            I18n.t("企业微信应用消息需要 CorpID、Secret 与 AgentID", "WeCom app requires CorpID, Secret and AgentID")
         }
         val token = accessToken(corpId, secret)
         val json = JSONObject()
@@ -223,13 +229,14 @@ object WecomAppForwarder : MessageForwarder {
             .put("safe", 0)
             .toString()
         val response = postJson("$API/message/send?access_token=${encode(token)}", json)
-        val o = parseResponseObject(response, "企业微信应用")
+        val o = parseResponseObject(response, I18n.t("企业微信应用", "WeCom app"))
         if (o.optInt("errcode", -1) != 0) {
             // token 过期时清缓存，下次重新获取
             if (o.optInt("errcode") == 40014 || o.optInt("errcode") == 42001) {
                 synchronized(this) { cachedToken = "" }
             }
-            throw ForwardException("企业微信应用返回: ${o.optString("errmsg", response)}")
+            throw ForwardException(I18n.t("企业微信应用返回: ${o.optString("errmsg", response)}",
+                "WeCom app returned: ${o.optString("errmsg", response)}"))
         }
     }
 
@@ -259,9 +266,10 @@ object DingtalkForwarder : MessageForwarder {
             .put("text", JSONObject().put("content", truncateUtf8(payload.formatted(), 15000)))
             .toString()
         val response = postJson(url, json)
-        val o = parseResponseObject(response, "钉钉")
+        val o = parseResponseObject(response, I18n.t("钉钉", "DingTalk"))
         if (o.optInt("errcode", -1) != 0) {
-            throw ForwardException("钉钉返回: ${o.optString("errmsg", response)}")
+            throw ForwardException(I18n.t("钉钉返回: ${o.optString("errmsg", response)}",
+                "DingTalk returned: ${o.optString("errmsg", response)}"))
         }
     }
 }
@@ -288,9 +296,10 @@ object FeishuForwarder : MessageForwarder {
             .put("content", JSONObject().put("text", truncateUtf8(payload.formatted(), 15000)))
             .toString()
         val response = postJson(config.webhookUrl, json, headers)
-        val o = parseResponseObject(response, "飞书")
+        val o = parseResponseObject(response, I18n.t("飞书", "Feishu"))
         if (o.optInt("code", -1) != 0 && o.optString("status") != "success") {
-            throw ForwardException("飞书返回: ${o.optString("msg", response)}")
+            throw ForwardException(I18n.t("飞书返回: ${o.optString("msg", response)}",
+                "Feishu returned: ${o.optString("msg", response)}"))
         }
     }
 }
@@ -363,9 +372,9 @@ object NtfyForwarder : MessageForwarder {
         require(config is NtfyConfig)
         val base = config.serverUrl.trim().trimEnd('/')
         val topic = config.topic.trim().trim('/')
-        require(topic.isNotEmpty()) { "ntfy topic 不能为空" }
+        require(topic.isNotEmpty()) { I18n.t("ntfy topic 不能为空", "ntfy topic cannot be empty") }
         val headers = mutableMapOf(
-            "Title" to "短信转发 · ${payload.deviceLabel}",
+            "Title" to I18n.t("短信转发 · ${payload.deviceLabel}", "SMS Relay · ${payload.deviceLabel}"),
             "Tags" to "message"
         )
         if (config.token.isNotBlank()) headers["Authorization"] = "Bearer ${config.token.trim()}"
@@ -384,7 +393,8 @@ object TelegramForwarder : MessageForwarder {
         val response = postJson(url, json)
         val o = parseResponseObject(response, "Telegram")
         if (!o.optBoolean("ok", false)) {
-            throw ForwardException("Telegram 返回: ${o.optString("description", response)}")
+            throw ForwardException(I18n.t("Telegram 返回: ${o.optString("description", response)}",
+                "Telegram returned: ${o.optString("description", response)}"))
         }
     }
 }
@@ -393,11 +403,13 @@ object ServerchanForwarder : MessageForwarder {
     override suspend fun send(config: TargetConfig, payload: ForwardPayload) {
         require(config is ServerchanConfig)
         val url = "https://sctapi.ftqq.com/${config.sendKey.trim()}.send"
-        val title = "短信转发 · ${payload.deviceLabel} · ${payload.sender}"
+        val title = I18n.t("短信转发 · ${payload.deviceLabel} · ${payload.sender}",
+            "SMS Relay · ${payload.deviceLabel} · ${payload.sender}")
         val response = postForm(url, mapOf("title" to title, "desp" to payload.formatted()))
-        val o = parseResponseObject(response, "Server 酱")
+        val o = parseResponseObject(response, I18n.t("Server 酱", "ServerChan"))
         if (o.optInt("code", -1) != 0) {
-            throw ForwardException("Server 酱返回: ${o.optString("message", response)}")
+            throw ForwardException(I18n.t("Server 酱返回: ${o.optString("message", response)}",
+                "ServerChan returned: ${o.optString("message", response)}"))
         }
     }
 }
@@ -407,14 +419,15 @@ object PushplusForwarder : MessageForwarder {
         require(config is PushplusConfig)
         val json = JSONObject()
             .put("token", config.token.trim())
-            .put("title", "短信转发 · ${payload.deviceLabel}")
+            .put("title", I18n.t("短信转发 · ${payload.deviceLabel}", "SMS Relay · ${payload.deviceLabel}"))
             .put("content", payload.formatted())
             .apply { if (config.topic.isNotBlank()) put("topic", config.topic.trim()) }
             .toString()
         val response = postJson("https://www.pushplus.plus/send", json)
         val o = parseResponseObject(response, "PushPlus")
         if (o.optInt("code", -1) != 200) {
-            throw ForwardException("PushPlus 返回: ${o.optString("msg", response)}")
+            throw ForwardException(I18n.t("PushPlus 返回: ${o.optString("msg", response)}",
+                "PushPlus returned: ${o.optString("msg", response)}"))
         }
     }
 }
@@ -424,9 +437,11 @@ object BarkForwarder : MessageForwarder {
         require(config is BarkConfig)
         val base = config.serverUrl.trim().trimEnd('/')
         val key = config.deviceKey.trim().trim('/')
-        require(key.isNotEmpty()) { "Bark Device Key 不能为空" }
+        require(key.isNotEmpty()) { I18n.t("Bark Device Key 不能为空", "Bark device key cannot be empty") }
         val json = JSONObject()
-            .put("title", config.title.ifBlank { "短信转发 · ${payload.deviceLabel}" })
+            .put("title", config.title.ifBlank {
+                I18n.t("短信转发 · ${payload.deviceLabel}", "SMS Relay · ${payload.deviceLabel}")
+            })
             .put("body", truncateUtf8(payload.formatted(), 4000))
             .put("group", config.group.ifBlank { "SmsRelay" })
             .apply {
@@ -438,7 +453,8 @@ object BarkForwarder : MessageForwarder {
         val response = postJson("$base/$key", json)
         val o = parseResponseObject(response, "Bark")
         if (o.optInt("code", -1) != 200) {
-            throw ForwardException("Bark 返回: ${o.optString("message", response)}")
+            throw ForwardException(I18n.t("Bark 返回: ${o.optString("message", response)}",
+                "Bark returned: ${o.optString("message", response)}"))
         }
     }
 }
@@ -449,13 +465,14 @@ object PushDeerForwarder : MessageForwarder {
         require(config is PushDeerConfig)
         val base = config.serverUrl.trim().trimEnd('/')
         val key = config.pushKey.trim()
-        require(key.isNotEmpty()) { "PushDeer PushKey 不能为空" }
+        require(key.isNotEmpty()) { I18n.t("PushDeer PushKey 不能为空", "PushDeer push key cannot be empty") }
         val url = "$base/message/push?pushkey=${URLEncoder.encode(key, "UTF-8")}" +
             "&text=${URLEncoder.encode(truncateUtf8(payload.formatted(), 4000), "UTF-8")}&type=text"
         val response = getText(url)
         val o = parseResponseObject(response, "PushDeer")
         if (o.optInt("code", -1) != 0) {
-            throw ForwardException("PushDeer 返回: ${o.optString("error", response)}")
+            throw ForwardException(I18n.t("PushDeer 返回: ${o.optString("error", response)}",
+                "PushDeer returned: ${o.optString("error", response)}"))
         }
     }
 }

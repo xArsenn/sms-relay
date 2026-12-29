@@ -13,6 +13,7 @@ import com.github.xarsenn.smsrelay.data.TargetType
 import com.github.xarsenn.smsrelay.worker.PendingQueueDrainer
 import kotlinx.coroutines.flow.first
 import java.io.IOException
+import com.github.xarsenn.smsrelay.ui.I18n
 
 sealed interface DispatchOutcome {
     data object Done : DispatchOutcome
@@ -61,9 +62,15 @@ class ForwardDispatcher(context: Context) {
         }
         val names = targetIds.mapNotNull { targets[it]?.name }
         return when {
-            matched.isEmpty() -> "未命中任何启用规则，不会转发"
-            names.isEmpty() -> "命中规则：${matched.joinToString("、")}\n但未勾选可用通道，不会转发"
-            else -> "命中规则：${matched.joinToString("、")}\n将转发到：${names.joinToString("、")}"
+            matched.isEmpty() -> I18n.t("未命中任何启用规则，不会转发", "No enabled rules matched; nothing will be forwarded")
+            names.isEmpty() -> I18n.t(
+                "命中规则：${matched.joinToString("、")}\n但未勾选可用通道，不会转发",
+                "Matched rules: ${matched.joinToString(", ")}\nNo usable channels selected; nothing will be forwarded"
+            )
+            else -> I18n.t(
+                "命中规则：${matched.joinToString("、")}\n将转发到：${names.joinToString("、")}",
+                "Matched rules: ${matched.joinToString(", ")}\nWill forward to: ${names.joinToString(", ")}"
+            )
         }
     }
 
@@ -77,11 +84,11 @@ class ForwardDispatcher(context: Context) {
         isRetry: Boolean = false
     ): DispatchOutcome {
         if (!prefs.masterEnabled) {
-            logSkipped("总开关已关闭", sender, body, timestamp, simLabel)
+            logSkipped(I18n.t("总开关已关闭", "Master switch is off"), sender, body, timestamp, simLabel)
             return DispatchOutcome.Done
         }
         if (!prefs.isSenderAllowed(sender)) {
-            logSkipped("发件人被白名单/黑名单过滤", sender, body, timestamp, simLabel)
+            logSkipped(I18n.t("发件人被白名单/黑名单过滤", "Sender filtered by allow/block list"), sender, body, timestamp, simLabel)
             return DispatchOutcome.Done
         }
 
@@ -101,18 +108,20 @@ class ForwardDispatcher(context: Context) {
         }
         if (onlyTargetIds.isNotEmpty()) targetIds.retainAll(onlyTargetIds)
         if (targetIds.isEmpty()) {
-            logSkipped("未命中启用规则或没有可用通道", sender, body, timestamp, simLabel)
+            logSkipped(I18n.t("未命中启用规则或没有可用通道", "No enabled rule matched or no usable channel"), sender, body, timestamp, simLabel)
             return DispatchOutcome.Done
         }
 
         if (prefs.isQuietNow(now)) return DispatchOutcome.DeferredQuiet
         if (!isRetry) {
             if (prefs.isDuplicate(sender, body, now)) {
-                logSkipped("命中去重窗口（${prefs.dedupSeconds} 秒内重复短信）", sender, body, timestamp, simLabel)
+                logSkipped(I18n.t("命中去重窗口（${prefs.dedupSeconds} 秒内重复短信）",
+                    "Duplicate within ${prefs.dedupSeconds}s dedup window"), sender, body, timestamp, simLabel)
                 return DispatchOutcome.Done
             }
             if (!prefs.checkHourlyLimit(now)) {
-                logSkipped("达到每小时转发上限（${prefs.hourlyLimit} 条）", sender, body, timestamp, simLabel)
+                logSkipped(I18n.t("达到每小时转发上限（${prefs.hourlyLimit} 条）",
+                    "Hourly forwarding limit reached (${prefs.hourlyLimit})"), sender, body, timestamp, simLabel)
                 return DispatchOutcome.Done
             }
             prefs.recordDedup(sender, body, now)
@@ -123,8 +132,10 @@ class ForwardDispatcher(context: Context) {
             prefs.maskVerificationCode,
             prefs.customMaskRules
         )
-        val visibleBody = if (prefs.includeBody) safeBody else "（已隐藏正文，仅转发发件人与时间）"
-        val preview = if (prefs.storeBodyInLogs && prefs.includeBody) visibleBody.take(60) else "（已隐藏）"
+        val visibleBody = if (prefs.includeBody) safeBody else
+            I18n.t("（已隐藏正文，仅转发发件人与时间）", "(body hidden; only sender and time forwarded)")
+        val preview = if (prefs.storeBodyInLogs && prefs.includeBody) visibleBody.take(60)
+            else I18n.t("（已隐藏）", "(hidden)")
         val logBody = if (prefs.storeBodyInLogs) safeBody else ""
         val payload = ForwardPayload(
             sender = sender,
@@ -163,19 +174,21 @@ class ForwardDispatcher(context: Context) {
     suspend fun sendTest(target: TargetEntity) {
         val payload = ForwardPayload(
             sender = "10086",
-            body = "【测试】这是一条来自短信转发器的测试消息，说明通道配置正常。",
+            body = I18n.t("【测试】这是一条来自短信转发器的测试消息，说明通道配置正常。",
+                "[Test] This is a test message from SMS Relay; the channel is configured correctly."),
             timestamp = System.currentTimeMillis(),
             deviceLabel = prefs.deviceLabel,
             simLabel = "",
             template = target.template.ifBlank { prefs.messageTemplate }
         )
-        sendTo(target, payload, "TEST", "测试消息", payload.timestamp, "")
+        sendTo(target, payload, "TEST", I18n.t("测试消息", "Test message"), payload.timestamp, "")
     }
 
     /** 从历史日志手动重发，不改变原失败记录 */
     suspend fun resend(log: LogEntity): String? {
-        if (log.body.isBlank()) return "该日志未保存正文，无法重发"
-        val target = store.getById(log.targetId) ?: return "原通道已删除，无法重发"
+        if (log.body.isBlank()) return I18n.t("该日志未保存正文，无法重发", "This log has no saved body; cannot resend")
+        val target = store.getById(log.targetId) ?:
+            return I18n.t("原通道已删除，无法重发", "Original channel was deleted; cannot resend")
         val payload = ForwardPayload(
             sender = log.sender,
             body = log.body,
@@ -196,7 +209,7 @@ class ForwardDispatcher(context: Context) {
     }
 
     suspend fun resendById(logId: Long): String? {
-        val log = db.logDao().getById(logId) ?: return "原日志已不存在"
+        val log = db.logDao().getById(logId) ?: return I18n.t("原日志已不存在", "Log entry no longer exists")
         return resend(log)
     }
 
@@ -215,11 +228,11 @@ class ForwardDispatcher(context: Context) {
             LogEntity(
                 timestamp = System.currentTimeMillis(),
                 sender = sender,
-                bodyPreview = if (prefs.storeBodyInLogs) safeBody.take(60) else "（已隐藏）",
-                targetName = "转发流程",
+                bodyPreview = if (prefs.storeBodyInLogs) safeBody.take(60) else I18n.t("（已隐藏）", "(hidden)"),
+                targetName = I18n.t("转发流程", "Forwarding flow"),
                 targetType = "SYSTEM",
                 success = false,
-                error = "未转发：$reason",
+                error = I18n.t("未转发：$reason", "Not forwarded: $reason"),
                 body = if (prefs.storeBodyInLogs) safeBody else "",
                 smsTimestamp = timestamp,
                 simLabel = simLabel
@@ -229,13 +242,14 @@ class ForwardDispatcher(context: Context) {
 
     /** 重试次数耗尽后记录彻底放弃的原因 */
     suspend fun logAbandoned(item: PendingEntity, error: String) {
-        logSkipped("重试 ${PendingQueueDrainer.MAX_RETRIES} 次仍失败：$error",
+        logSkipped(I18n.t("重试 ${PendingQueueDrainer.MAX_RETRIES} 次仍失败：$error",
+            "Still failing after ${PendingQueueDrainer.MAX_RETRIES} retries: $error"),
             item.sender, item.body, item.smsTimestamp, item.simLabel)
     }
 
     /** 记录派发阶段的异常（如数据库/加密错误），避免静默吞掉 */
     suspend fun logException(item: PendingEntity, throwable: Throwable?) {
-        val message = throwable?.message ?: throwable?.javaClass?.simpleName ?: "未知错误"
+        val message = throwable?.message ?: throwable?.javaClass?.simpleName ?: I18n.t("未知错误", "Unknown error")
         val safeBody = VerificationCodeMasker.apply(
             item.body, prefs.maskVerificationCode, prefs.customMaskRules
         )
@@ -243,18 +257,18 @@ class ForwardDispatcher(context: Context) {
             LogEntity(
                 timestamp = System.currentTimeMillis(),
                 sender = item.sender,
-                bodyPreview = if (prefs.storeBodyInLogs) safeBody.take(60) else "（已隐藏）",
-                targetName = "转发流程",
+                bodyPreview = if (prefs.storeBodyInLogs) safeBody.take(60) else I18n.t("（已隐藏）", "(hidden)"),
+                targetName = I18n.t("转发流程", "Forwarding flow"),
                 targetType = "SYSTEM",
                 success = false,
-                error = "派发异常：${message.take(200)}",
+                error = I18n.t("派发异常：${message.take(200)}", "Dispatch error: ${message.take(200)}"),
                 body = if (prefs.storeBodyInLogs) safeBody else "",
                 smsTimestamp = item.smsTimestamp,
                 simLabel = item.simLabel
             )
         )
         if (prefs.notifyOnFailure) {
-            NotificationHelper.notifyFailure(appContext, "转发流程", item.sender, message, logId)
+            NotificationHelper.notifyFailure(appContext, I18n.t("转发流程", "Forwarding flow"), item.sender, message, logId)
         }
     }
 
@@ -270,10 +284,12 @@ class ForwardDispatcher(context: Context) {
         val config = TargetConfig.fromJson(target.type, target.configJson)
         val forwarder = forwarderFor(target.type)
         val thrown = when {
-            forwarder == null -> ForwardException("未知通道类型: ${target.type}")
-            config == null -> ForwardException("通道配置解析失败（密钥失效请重新编辑该通道）")
+            forwarder == null -> ForwardException(I18n.t("未知通道类型: ${target.type}", "Unknown channel type: ${target.type}"))
+            config == null -> ForwardException(I18n.t("通道配置解析失败（密钥失效请重新编辑该通道）",
+                "Channel config could not be parsed (key invalid; edit this channel again)"))
             !prefs.allowCleartext && target.configJson.contains("http://", ignoreCase = true) ->
-                ForwardException("该通道使用明文 HTTP，已在设置中禁用「允许内网明文 HTTP」")
+                ForwardException(I18n.t("该通道使用明文 HTTP，已在设置中禁用「允许内网明文 HTTP」",
+                    "Cleartext HTTP blocked by the Allow cleartext HTTP setting"))
             else -> runCatching { forwarder.send(config, payload) }.exceptionOrNull()
         }
         // 网关可能回显请求体（含短信正文），落库/通知前先抹掉正文片段

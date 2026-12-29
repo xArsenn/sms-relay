@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.github.xarsenn.smsrelay.MainActivity
 import com.github.xarsenn.smsrelay.R
 import com.github.xarsenn.smsrelay.receiver.ResendActionReceiver
+import com.github.xarsenn.smsrelay.ui.I18n
 
 object NotificationHelper {
     private const val CHANNEL_ID = "sms_relay_errors"
@@ -26,10 +27,11 @@ object NotificationHelper {
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return@runCatching
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "转发失败提醒",
+            I18n.t("转发失败提醒", "Forwarding failures"),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "短信转发失败时发出提醒，点击可打开应用或一键重发"
+            description = I18n.t("短信转发失败时发出提醒，点击可打开应用或一键重发",
+                "Alerts when forwarding fails; tap to open the app or resend")
             lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
         }
         manager.createNotificationChannel(channel)
@@ -48,7 +50,7 @@ object NotificationHelper {
         val code = HTTP_CODE.find(error)?.value
         if (code != null) return code
         return error.lineSequence().firstOrNull().orEmpty()
-            .replace(URL_PATTERN, "(链接)")
+            .replace(URL_PATTERN, I18n.t("(链接)", "(link)"))
             .take(60)
     }
 
@@ -63,9 +65,11 @@ object NotificationHelper {
         val summary = briefError(error)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notify)
-            .setContentTitle("短信转发失败：$targetName")
-            .setContentText("发件人 $sender · $summary")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("发件人：$sender\n失败原因：$summary"))
+            .setContentTitle(I18n.t("短信转发失败：$targetName", "Forwarding failed: $targetName"))
+            .setContentText(I18n.t("发件人 $sender · $summary", "From $sender · $summary"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                I18n.t("发件人：$sender\n失败原因：$summary", "From: $sender\nReason: $summary")
+            ))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
@@ -74,7 +78,7 @@ object NotificationHelper {
             val actionIntent = Intent(context, ResendActionReceiver::class.java)
                 .putExtra(ResendActionReceiver.EXTRA_LOG_ID, logId)
             val actionPi = PendingIntent.getBroadcast(context, logId.toInt(), actionIntent, flags())
-            builder.addAction(R.drawable.ic_stat_notify, "重发", actionPi)
+            builder.addAction(R.drawable.ic_stat_notify, I18n.t("重发", "Resend"), actionPi)
         }
         manager.notify(NOTIFICATION_ID, builder.build())
     }

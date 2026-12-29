@@ -17,6 +17,7 @@ import org.json.JSONArray
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.github.xarsenn.smsrelay.ui.I18n
 
 /** 未接来电监听：读取通话记录中的未接来电并复用短信转发通道。 */
 object MissedCallWatcher {
@@ -67,8 +68,8 @@ object MissedCallWatcher {
                 val time = formatter.format(Date(date))
                 EventEnqueuer.enqueue(
                     context = context,
-                    sender = "未接来电 · $number",
-                    body = "未接来电：${number}，时间：$time",
+                    sender = I18n.t("未接来电 · $number", "Missed call · $number"),
+                    body = I18n.t("未接来电：${number}，时间：$time", "Missed call: $number at $time"),
                     timestamp = date,
                     tag = "call"
                 )
