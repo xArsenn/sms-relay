@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- 无电话硬件的设备（如 ChromeOS）也可安装，避免 Lint / Play 过滤报错 -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <application
         android:name=".SmsRelayApp"
         android:allowBackup="false"
@@ -25,8 +28,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true"
-            android:label="@string/app_name">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -35,8 +37,7 @@
 
         <activity
             android:name=".SetupWizardActivity"
-            android:exported="false"
-            android:label="@string/app_name" />
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

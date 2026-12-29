@@ -10,6 +10,9 @@ import com.github.xarsenn.smsrelay.forwarder.DispatchOutcome
 import com.github.xarsenn.smsrelay.forwarder.ForwardDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 
 /** 消费持久化待发队列：免打扰、断网与临时失败时保留并安排补发。 */
@@ -19,9 +22,13 @@ class PendingQueueDrainer(context: Context) {
     private val prefs = Preferences(appContext)
     private val dispatcher = ForwardDispatcher(appContext)
 
-    suspend fun drain(): Boolean {
+    suspend fun drain(): Boolean = DRAIN_LOCK.withLock { drainLocked() }
+
+    /** WorkManager 与多个闹钟可能并发触发，进程内串行消费，避免同一条短信被重复发送。 */
+    private suspend fun drainLocked(): Boolean {
         if (!prefs.masterEnabled) {
             db.pendingDao().getDue().forEach { db.pendingDao().delete(it) }
+            PendingScheduler.cancelAll(appContext)
             return false
         }
         val now = System.currentTimeMillis()
@@ -30,13 +37,14 @@ class PendingQueueDrainer(context: Context) {
             return false
         }
         if (!hasNetwork()) {
-            PendingScheduler.scheduleAfter(appContext, 120_000L)
+            PendingScheduler.scheduleAfter(appContext, 120_000L, PendingScheduler.REASON_NETWORK)
             return false
         }
         val items = runCatching { db.pendingDao().getDue(now) }.getOrDefault(emptyList())
         if (items.isEmpty()) {
-            PendingScheduler.cancel(appContext)
+            PendingScheduler.cancelAll(appContext)
             cleanupLogs()
+            cleanupQueue()
             return false
         }
         for (item in items) {
@@ -72,32 +80,42 @@ class PendingQueueDrainer(context: Context) {
                                 retryTargetIdsJson = JSONArray(outcome.failedTargetIds.toList()).toString()
                             )
                         )
-                        PendingScheduler.scheduleAfter(appContext, delay)
+                        PendingScheduler.scheduleAfter(appContext, delay, PendingScheduler.REASON_RETRY)
                     } else {
+                        dispatcher.logAbandoned(item, outcome.error)
                         db.pendingDao().delete(item)
                     }
                 }
                 DispatchOutcome.Done -> db.pendingDao().delete(item)
             }
         }
+        // 队列仍有积压（例如超过单次 LIMIT 200，或消费期间有新短信入队）时继续调度，
+        // 不能再无条件 cancel()，否则会清掉刚入队的兜底闹钟。
+        if (runCatching { db.pendingDao().count() }.getOrDefault(0) > 0) {
+            PendingScheduler.scheduleAfter(appContext, 3_000L, PendingScheduler.REASON_DRAIN)
+        } else {
+            PendingScheduler.cancelAll(appContext)
+        }
         cleanupLogs()
+        cleanupQueue()
         return false
     }
 
     private fun scheduleQuietEnd() {
         val end = prefs.quietEndMillis(System.currentTimeMillis())
-        if (end > 0) PendingScheduler.scheduleAt(appContext, end + 3_000L)
+        if (end > 0) PendingScheduler.scheduleAt(appContext, end + 3_000L, PendingScheduler.REASON_QUIET)
     }
 
     private fun hasNetwork(): Boolean {
         val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
         if (prefs.wifiOnly) {
             return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
         }
+        // 非仅 Wi-Fi 模式：只要有活跃网络就尝试发送，避免某些 VPN / 校园网缺少
+        // NET_CAPABILITY_INTERNET 却被误判为无网；真正不可达时由 HTTP 层失败重试兜底。
         return true
     }
 
@@ -109,22 +127,37 @@ class PendingQueueDrainer(context: Context) {
         db.logDao().keepLatest(500)
     }
 
-    /** 同步写入待发队列，保证在 WorkManager 调度之前已落库；强制在 IO 线程执行，避免主线程阻塞或数据库异常。 */
-    fun enqueue(sender: String, body: String, timestamp: Long, simLabel: String) {
-        runBlocking(Dispatchers.IO) {
-            db.pendingDao().insert(
-                PendingEntity(
-                    sender = sender,
-                    body = body,
-                    smsTimestamp = timestamp,
-                    simLabel = simLabel
-                )
-            )
+    private suspend fun cleanupQueue() {
+        val cutoff = System.currentTimeMillis() - MAX_PENDING_AGE_MS
+        runCatching {
+            db.pendingDao().deleteOlderThan(cutoff)
+            db.pendingDao().keepLatest(MAX_PENDING)
         }
     }
 
+    /** 同步写入待发队列，保证在 WorkManager 调度之前已落库；强制在 IO 线程执行并限制最长等待时间。 */
+    fun enqueue(sender: String, body: String, timestamp: Long, simLabel: String) {
+        val inserted = runBlocking(Dispatchers.IO) {
+            withTimeoutOrNull(8_000L) {
+                db.pendingDao().insert(
+                    PendingEntity(
+                        sender = sender,
+                        body = body,
+                        smsTimestamp = timestamp,
+                        simLabel = simLabel
+                    )
+                )
+            }
+        } ?: throw IllegalStateException("待发队列写入超时")
+        if (inserted < 0) throw IllegalStateException("待发队列写入失败")
+    }
+
     companion object {
+        private val DRAIN_LOCK = Mutex()
+
         const val MAX_RETRIES = 3
+        const val MAX_PENDING = 500
+        const val MAX_PENDING_AGE_MS = 7 * 86_400_000L
 
         fun backoffMillis(retryCount: Int): Long = when (retryCount) {
             1 -> 30_000L

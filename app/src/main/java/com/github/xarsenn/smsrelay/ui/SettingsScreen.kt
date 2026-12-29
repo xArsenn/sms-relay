@@ -54,6 +54,7 @@ fun SettingsScreen(
     var master by remember { mutableStateOf(preferences.masterEnabled) }
     var includeBody by remember { mutableStateOf(preferences.includeBody) }
     var wifiOnly by remember { mutableStateOf(preferences.wifiOnly) }
+    var allowCleartext by remember { mutableStateOf(preferences.allowCleartext) }
     var deviceLabel by remember { mutableStateOf(preferences.deviceLabel) }
     var notifyOnFailure by remember { mutableStateOf(preferences.notifyOnFailure) }
     var quietEnabled by remember { mutableStateOf(preferences.quietEnabled) }
@@ -147,6 +148,13 @@ fun SettingsScreen(
                     tr("节省移动流量，需要网络就绪", "Save mobile data; requires an unmetered network"),
                     wifiOnly
                 ) { checked -> wifiOnly = checked; preferences.wifiOnly = checked }
+                Spacer(Modifier.height(12.dp))
+                SwitchRow(
+                    tr("允许内网明文 HTTP", "Allow cleartext HTTP"),
+                    tr("自建 / 局域网 http:// 通道需要开启；明文传输有被窃听风险，建议仅在内网使用",
+                        "Required for self-hosted http:// endpoints; cleartext can be intercepted on shared networks"),
+                    allowCleartext
+                ) { checked -> allowCleartext = checked; preferences.allowCleartext = checked }
                 Spacer(Modifier.height(12.dp))
                 SwitchRow(
                     tr("转发失败通知", "Failure notification"),
@@ -285,6 +293,12 @@ fun SettingsScreen(
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )
+                TextButton(onClick = {
+                    messageTemplate = Preferences.DEFAULT_TEMPLATE
+                    preferences.messageTemplate = Preferences.DEFAULT_TEMPLATE
+                }) {
+                    Text(tr("恢复默认模板（短信正文在前）", "Reset to default (SMS body first)"))
+                }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(

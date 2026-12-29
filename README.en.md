@@ -11,6 +11,8 @@ Automatically forward incoming Android SMS and device events to **email, WeCom g
 
 **Reliable delivery**
 - Incoming SMS are persisted to a Room pending queue before dispatch; process death, offline state and quiet hours do not lose messages
+- Immediate exact-alarm fallback on every enqueue; separate alarms per reason so retries, quiet hours and network recovery never cancel each other
+- Every dropped message (master switch, blacklist, no rule, dedup, rate limit) is written to the log with its reason
 - Exact alarm rescheduling after quiet hours, plus boot / timezone recovery
 - Automatic exponential backoff (up to 3 attempts) for transient failures, retrying only failed targets
 - Failure notifications with a one-tap "Resend" action; log search, status counts, CSV export and manual resend
@@ -32,11 +34,17 @@ Automatically forward incoming Android SMS and device events to **email, WeCom g
 
 **Privacy & security**
 - Passwords and bot secrets encrypted with Android Keystore (AES-256-GCM)
-- Verification code masking enabled by default + custom redaction regex
-- Optional hidden body, no-body-in-logs, configurable log retention, biometric app lock
-- One-tap status diagnostics for permissions, battery optimization and exact alarms
-- Configuration export redacts passwords, bot secrets, Webhook URL keys and auth headers
+- Optional verification code masking (off by default) + custom redaction regex with bounded execution
+- Optional hidden body, no-body-in-logs (no body or preview stored), configurable log retention, biometric app lock
+- In-app updates verify the release SHA-256 digest and APK signing certificate before install
+- Sanitised error text in logs and private notifications; optional cleartext-HTTP switch for LAN endpoints
+- One-tap status diagnostics for permissions, battery optimization and exact alarms (including MIUI app ops)
+- Configuration export uses keyword-based redaction for custom headers, URL params and path secrets
 - No backend, no analytics, no tracking SDKs — see [PRIVACY.md](PRIVACY.md)
+
+**Message format**
+- Default template puts the SMS body first and metadata (sender / time / device / SIM) after a separator
+- Global and per-channel templates with `{sender}` `{body}` `{time}` `{device}` `{sim}`; one-tap reset to default
 
 **Templates**
 - Global and per-channel templates with `{sender}` `{body}` `{time}` `{device}` `{sim}`

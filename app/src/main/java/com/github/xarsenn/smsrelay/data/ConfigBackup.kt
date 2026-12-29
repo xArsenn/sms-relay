@@ -7,8 +7,9 @@ import org.json.JSONObject
 /** 配置导入导出：导出时脱敏所有密钥（含 Webhook URL 参数与认证请求头），导入时保留同名通道的原密钥。 */
 object ConfigBackup {
     private val SECRET_KEYS = listOf("password", "secret", "token", "botToken", "sendKey", "deviceKey", "pushKey")
-    private val URL_SECRET_PARAMS = setOf("key", "access_token", "token", "secret", "code", "sign", "signature")
-    private val HEADER_SECRET_KEYS = setOf("authorization", "token", "secret", "api-key", "x-api-key", "cookie")
+    private val SECRET_TERMS = listOf("auth", "token", "key", "secret", "password", "pwd", "sign", "cookie", "credential", "code")
+    private val URL_FIELDS = listOf("webhookUrl", "serverUrl")
+    private val LONG_OPAQUE_SEGMENT = Regex("^[A-Za-z0-9_-]{24,}$")
     private const val REDACTED = "__REDACTED__"
 
     fun exportJson(rules: List<RuleEntity>, targets: List<TargetEntity>, prefs: Preferences): String {
@@ -157,47 +158,110 @@ object ConfigBackup {
     /** 供单元测试与导出共用：脱敏配置 JSON 中所有敏感字段。 */
     fun redact(json: String): String = runCatching {
         val o = JSONObject(json)
-        SECRET_KEYS.forEach { key -> if (o.has(key)) o.put(key, "") }
-        if (o.has("webhookUrl")) o.put("webhookUrl", redactUrl(o.optString("webhookUrl")))
-        if (o.has("headers")) o.put("headers", redactHeaders(o.optString("headers")))
+        o.keys().forEach { key ->
+            val value = o.optString(key, "")
+            when {
+                key == "headers" -> o.put(key, redactHeaders(value))
+                key in URL_FIELDS -> o.put(key, redactUrl(value))
+                key in SECRET_KEYS -> o.put(key, "")
+                // 自定义认证字段：X-Auth / ApiToken / appKey / pwd 等一律按关键字脱敏
+                isSecretName(key) -> o.put(key, REDACTED)
+                // ntfy 私密 topic 写在 URL 路径里时同样可能是凭据
+                key == "topic" && LONG_OPAQUE_SEGMENT.matches(value) -> o.put(key, REDACTED)
+            }
+        }
         o.toString()
     }.getOrDefault("{}")
 
     fun restoreSecrets(target: JSONObject, original: JSONObject?) {
         if (original == null) return
-        SECRET_KEYS.forEach { key ->
+        target.keys().forEach { key ->
             val value = target.optString(key, "")
-            if (value.isBlank() && original.has(key)) {
-                target.put(key, original.optString(key, ""))
+            when {
+                key == "headers" -> { /* 由 restoreHeaders 单独处理 */ }
+                key in URL_FIELDS -> {
+                    if (value.contains(REDACTED) && original.has(key)) {
+                        target.put(key, restoreUrlField(value, original.optString(key, "")))
+                    }
+                }
+                // 空串（旧字段）或 REDACTED（新字段）都表示「导出时被脱敏」，从原通道回填；
+                // 仅对敏感字段生效，避免覆盖用户主动清空的非敏感配置。
+                (value.isBlank() || value == REDACTED) &&
+                    (key in SECRET_KEYS || isSecretName(key) || key == "topic") &&
+                    original.has(key) -> {
+                    target.put(key, original.optString(key, ""))
+                }
             }
         }
-        restoreUrlSecret(target, original)
         restoreHeaders(target, original)
     }
 
     internal fun redactUrl(url: String): String {
         val q = url.indexOf('?')
-        if (q < 0) return url
-        val base = url.substring(0, q)
+        val base = if (q >= 0) url.substring(0, q) else url
+        val redactedBase = redactUrlPath(base)
+        if (q < 0) return redactedBase
         val query = url.substring(q + 1)
         val parts = query.split("&").map { part ->
             val eq = part.indexOf('=')
             if (eq <= 0) return@map part
             val key = part.substring(0, eq)
-            if (key.lowercase() in URL_SECRET_PARAMS) "$key=$REDACTED" else part
+            if (isSecretName(key)) "$key=$REDACTED" else part
         }
-        return "$base?${parts.joinToString("&")}"
+        return "$redactedBase?${parts.joinToString("&")}"
     }
 
-    private fun restoreUrlSecret(target: JSONObject, original: JSONObject?) {
-        val key = "webhookUrl"
-        val incoming = target.optString(key, "")
-        if (!incoming.contains(REDACTED) || original == null) return
-        val originalUrl = original.optString(key, "")
-        val incomingBase = incoming.substringBefore('?')
-        if (originalUrl.substringBefore('?') == incomingBase) {
-            target.put(key, originalUrl)
+    /** 脱敏 URL 路径中疑似设备密钥 / 私密 topic 的长不透明片段。 */
+    private fun redactUrlPath(base: String): String {
+        val schemeIdx = base.indexOf("://")
+        if (schemeIdx < 0) return base
+        val prefix = base.substring(0, schemeIdx + 3)
+        val rest = base.substring(schemeIdx + 3)
+        val slash = rest.indexOf('/')
+        if (slash < 0) return base
+        val host = rest.substring(0, slash)
+        val path = rest.substring(slash)
+        return prefix + host + path.split('/').joinToString("/") { seg ->
+            if (LONG_OPAQUE_SEGMENT.matches(seg)) REDACTED else seg
         }
+    }
+
+    private fun isSecretName(name: String): Boolean {
+        val lower = name.lowercase()
+        return SECRET_TERMS.any { lower.contains(it) }
+    }
+
+    /**
+     * 还原 URL 中的密钥，但保留用户在导入文件里改过的非密钥参数。
+     * 完全一致时直接还原原 URL；否则按路径片段 / 查询参数名逐个回填。
+     */
+    private fun restoreUrlField(incoming: String, original: String): String {
+        if (original.isBlank()) return incoming
+        if (redactUrl(original) == incoming) return original
+        val q = incoming.indexOf('?')
+        val inBase = if (q >= 0) incoming.substring(0, q) else incoming
+        val inQuery = if (q >= 0) incoming.substring(q + 1) else ""
+        val oq = original.indexOf('?')
+        val origBase = if (oq >= 0) original.substring(0, oq) else original
+        val origQuery = if (oq >= 0) original.substring(oq + 1) else ""
+        val origSegments = origBase.split('/')
+        val restoredBase = inBase.split('/').mapIndexed { i, seg ->
+            if (seg == REDACTED) origSegments.getOrNull(i) ?: seg else seg
+        }.joinToString("/")
+        if (q < 0 || inQuery.isEmpty()) return restoredBase
+        val origParams = origQuery.split("&").mapNotNull { part ->
+            val eq = part.indexOf('=')
+            if (eq > 0) part.substring(0, eq) to part.substring(eq + 1) else null
+        }.toMap()
+        val restoredQuery = inQuery.split("&").joinToString("&") { part ->
+            val eq = part.indexOf('=')
+            if (eq > 0 && part.substring(eq + 1) == REDACTED) {
+                val name = part.substring(0, eq)
+                val value = origParams[name]
+                if (value != null) "$name=$value" else part
+            } else part
+        }
+        return "$restoredBase?$restoredQuery"
     }
 
     internal fun redactHeaders(headers: String): String = headers
@@ -206,7 +270,7 @@ object ConfigBackup {
             val idx = line.indexOf(':')
             if (idx <= 0) return@joinToString line
             val key = line.substring(0, idx).trim()
-            if (key.lowercase() in HEADER_SECRET_KEYS) "$key: $REDACTED" else line
+            if (isSecretName(key)) "$key: $REDACTED" else line
         }
 
     private fun restoreHeaders(target: JSONObject, original: JSONObject?) {

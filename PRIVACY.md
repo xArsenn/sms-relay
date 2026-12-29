@@ -21,7 +21,9 @@ SmsRelay 是一个**纯本地、无后端**的 Android 短信转发工具。我�
 | 开关、模板、白名单/黑名单、脱敏规则、已读未接来电键 | SharedPreferences | 仅存本机，不存通话内容或联系人姓名 |
 | 去重哈希、限流时间戳 | SharedPreferences | 只存 SHA-256 摘要和时间，不存短信原文 |
 
-**日志正文**：默认会在本机日志中保留已打码的短信正文，用于失败重发。可在「设置 → 日志不保存正文」关闭，并配置「日志保留天数」（默认 30 天，上限 500 条）或随时清空。
+**日志正文**：默认会在本机日志中保留已打码的短信正文，用于失败重发。可在「设置 → 日志不保存正文」关闭——关闭后正文与正文摘要都不会写入数据库。可配置「日志保留天数」（默认 30 天，上限 500 条）或随时清空。转发失败的错误文本在落库前会清洗 URL、长令牌与回显的短信正文；通知只显示通道名与错误码，且为 `VISIBILITY_PRIVATE`。
+
+**云备份**：除 `allowBackup=false` 外，`backup_rules.xml` / `data_extraction_rules.xml` 还显式排除了 Room 数据库（含 WAL/SHM）、SharedPreferences、崩溃日志与更新包目录。
 
 ## 权限用途
 
@@ -38,7 +40,7 @@ SmsRelay 是一个**纯本地、无后端**的 Android 短信转发工具。我�
 
 ## 配置导出
 
-导出 JSON 会脱敏所有密码、应用 Secret、PushDeer PushKey、机器人密钥、Webhook URL 中的 `key` / `access_token` 参数以及认证请求头。你分享导出的配置不会泄露密钥。
+导出 JSON 会按关键字（`auth|token|key|secret|password|pwd|sign|cookie|credential|code`）脱敏所有密码、应用 Secret、PushDeer PushKey、机器人密钥、自定义认证请求头与 Webhook URL 密钥参数，并隐藏 URL 路径中的长不透明片段和私密 ntfy topic。你分享导出的配置不会泄露密钥。
 
 ## 如何彻底清除数据
 

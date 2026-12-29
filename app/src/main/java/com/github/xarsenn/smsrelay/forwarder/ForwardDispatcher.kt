@@ -1,6 +1,7 @@
 package com.github.xarsenn.smsrelay.forwarder
 
 import android.content.Context
+import com.github.xarsenn.smsrelay.data.ErrorSanitizer
 import com.github.xarsenn.smsrelay.data.LogEntity
 import com.github.xarsenn.smsrelay.data.PendingEntity
 import com.github.xarsenn.smsrelay.data.Preferences
@@ -9,6 +10,7 @@ import com.github.xarsenn.smsrelay.data.TargetConfig
 import com.github.xarsenn.smsrelay.data.TargetEntity
 import com.github.xarsenn.smsrelay.data.TargetStore
 import com.github.xarsenn.smsrelay.data.TargetType
+import com.github.xarsenn.smsrelay.worker.PendingQueueDrainer
 import kotlinx.coroutines.flow.first
 import java.io.IOException
 
@@ -74,8 +76,14 @@ class ForwardDispatcher(context: Context) {
         onlyTargetIds: Set<Long> = emptySet(),
         isRetry: Boolean = false
     ): DispatchOutcome {
-        if (!prefs.masterEnabled) return DispatchOutcome.Done
-        if (!prefs.isSenderAllowed(sender)) return DispatchOutcome.Done
+        if (!prefs.masterEnabled) {
+            logSkipped("总开关已关闭", sender, body, timestamp, simLabel)
+            return DispatchOutcome.Done
+        }
+        if (!prefs.isSenderAllowed(sender)) {
+            logSkipped("发件人被白名单/黑名单过滤", sender, body, timestamp, simLabel)
+            return DispatchOutcome.Done
+        }
 
         val rules = db.ruleDao().observeAll().first()
         val targets = store.observeAll().first().associateBy { it.id }
@@ -83,7 +91,8 @@ class ForwardDispatcher(context: Context) {
         val targetIds = LinkedHashSet<Long>()
         for (rule in rules) {
             if (!rule.enabled) continue
-            if (rule.matches(sender, body, simLabel, now)) {
+            // 规则时段按短信到达时间判断，避免免打扰/断网积压的短信在补发时因时段变化被误判
+            if (rule.matches(sender, body, simLabel, timestamp)) {
                 rule.targetIds().forEach { id ->
                     if (targets[id]?.enabled == true) targetIds.add(id)
                 }
@@ -91,12 +100,21 @@ class ForwardDispatcher(context: Context) {
             }
         }
         if (onlyTargetIds.isNotEmpty()) targetIds.retainAll(onlyTargetIds)
-        if (targetIds.isEmpty()) return DispatchOutcome.Done
+        if (targetIds.isEmpty()) {
+            logSkipped("未命中启用规则或没有可用通道", sender, body, timestamp, simLabel)
+            return DispatchOutcome.Done
+        }
 
         if (prefs.isQuietNow(now)) return DispatchOutcome.DeferredQuiet
         if (!isRetry) {
-            if (prefs.isDuplicate(sender, body, now)) return DispatchOutcome.Done
-            if (!prefs.checkHourlyLimit(now)) return DispatchOutcome.Done
+            if (prefs.isDuplicate(sender, body, now)) {
+                logSkipped("命中去重窗口（${prefs.dedupSeconds} 秒内重复短信）", sender, body, timestamp, simLabel)
+                return DispatchOutcome.Done
+            }
+            if (!prefs.checkHourlyLimit(now)) {
+                logSkipped("达到每小时转发上限（${prefs.hourlyLimit} 条）", sender, body, timestamp, simLabel)
+                return DispatchOutcome.Done
+            }
             prefs.recordDedup(sender, body, now)
         }
 
@@ -106,7 +124,7 @@ class ForwardDispatcher(context: Context) {
             prefs.customMaskRules
         )
         val visibleBody = if (prefs.includeBody) safeBody else "（已隐藏正文，仅转发发件人与时间）"
-        val preview = if (prefs.includeBody) visibleBody.take(60) else "（已隐藏）"
+        val preview = if (prefs.storeBodyInLogs && prefs.includeBody) visibleBody.take(60) else "（已隐藏）"
         val logBody = if (prefs.storeBodyInLogs) safeBody else ""
         val payload = ForwardPayload(
             sender = sender,
@@ -182,6 +200,39 @@ class ForwardDispatcher(context: Context) {
         return resend(log)
     }
 
+    /** 记录未转发原因，避免规则/去重/限流静默吞掉短信导致排障困难 */
+    private suspend fun logSkipped(
+        reason: String,
+        sender: String,
+        body: String,
+        timestamp: Long,
+        simLabel: String
+    ) {
+        val safeBody = VerificationCodeMasker.apply(
+            body, prefs.maskVerificationCode, prefs.customMaskRules
+        )
+        db.logDao().insert(
+            LogEntity(
+                timestamp = System.currentTimeMillis(),
+                sender = sender,
+                bodyPreview = if (prefs.storeBodyInLogs) safeBody.take(60) else "（已隐藏）",
+                targetName = "转发流程",
+                targetType = "SYSTEM",
+                success = false,
+                error = "未转发：$reason",
+                body = if (prefs.storeBodyInLogs) safeBody else "",
+                smsTimestamp = timestamp,
+                simLabel = simLabel
+            )
+        )
+    }
+
+    /** 重试次数耗尽后记录彻底放弃的原因 */
+    suspend fun logAbandoned(item: PendingEntity, error: String) {
+        logSkipped("重试 ${PendingQueueDrainer.MAX_RETRIES} 次仍失败：$error",
+            item.sender, item.body, item.smsTimestamp, item.simLabel)
+    }
+
     /** 记录派发阶段的异常（如数据库/加密错误），避免静默吞掉 */
     suspend fun logException(item: PendingEntity, throwable: Throwable?) {
         val message = throwable?.message ?: throwable?.javaClass?.simpleName ?: "未知错误"
@@ -192,11 +243,11 @@ class ForwardDispatcher(context: Context) {
             LogEntity(
                 timestamp = System.currentTimeMillis(),
                 sender = item.sender,
-                bodyPreview = safeBody.take(60),
+                bodyPreview = if (prefs.storeBodyInLogs) safeBody.take(60) else "（已隐藏）",
                 targetName = "转发流程",
                 targetType = "SYSTEM",
                 success = false,
-                error = "派发异常：$message",
+                error = "派发异常：${message.take(200)}",
                 body = if (prefs.storeBodyInLogs) safeBody else "",
                 smsTimestamp = item.smsTimestamp,
                 simLabel = item.simLabel
@@ -221,9 +272,12 @@ class ForwardDispatcher(context: Context) {
         val thrown = when {
             forwarder == null -> ForwardException("未知通道类型: ${target.type}")
             config == null -> ForwardException("通道配置解析失败（密钥失效请重新编辑该通道）")
+            !prefs.allowCleartext && target.configJson.contains("http://", ignoreCase = true) ->
+                ForwardException("该通道使用明文 HTTP，已在设置中禁用「允许内网明文 HTTP」")
             else -> runCatching { forwarder.send(config, payload) }.exceptionOrNull()
         }
-        val error = thrown?.message
+        // 网关可能回显请求体（含短信正文），落库/通知前先抹掉正文片段
+        val error = thrown?.message?.let { ErrorSanitizer.scrub(it, payload.body) }
         val retryable = thrown is ForwardException && thrown.retryable ||
             thrown is IOException && thrown !is ForwardException
         val logId = db.logDao().insert(

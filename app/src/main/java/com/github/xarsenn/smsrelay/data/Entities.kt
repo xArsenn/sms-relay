@@ -129,10 +129,11 @@ data class RuleEntity(
 
     private fun matchField(pattern: String, value: String): Boolean {
         if (pattern.isBlank()) return true
+        if (pattern.length > SafeRegex.MAX_PATTERN_LENGTH) return false
         return if (matchMode == RuleMode.CONTAINS) {
             value.contains(pattern, ignoreCase = true)
         } else {
-            runCatching { Regex(pattern).containsMatchIn(value) }.getOrDefault(false)
+            SafeRegex.containsMatchIn(pattern, value)
         }
     }
 }

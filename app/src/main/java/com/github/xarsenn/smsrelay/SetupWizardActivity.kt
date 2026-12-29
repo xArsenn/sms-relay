@@ -55,6 +55,7 @@ import com.github.xarsenn.smsrelay.data.TargetEntity
 import com.github.xarsenn.smsrelay.data.TargetStore
 import com.github.xarsenn.smsrelay.data.TargetType
 import com.github.xarsenn.smsrelay.data.TelegramConfig
+import com.github.xarsenn.smsrelay.data.UrlValidator
 import com.github.xarsenn.smsrelay.data.WecomConfig
 import com.github.xarsenn.smsrelay.forwarder.ForwardDispatcher
 import com.github.xarsenn.smsrelay.ui.SmsRelayTheme
@@ -290,14 +291,15 @@ private fun TargetStep(
     val url = fields["webhookUrl"].orEmpty().trim()
     val serverUrl = fields["serverUrl"].orEmpty().trim()
     val valid = when (selectedType) {
-        TargetType.EMAIL -> !fields["smtpHost"].isNullOrBlank() && !fields["to"].isNullOrBlank()
-        TargetType.GENERIC -> url.startsWith("http")
-        TargetType.NTFY -> serverUrl.startsWith("http") && !fields["topic"].isNullOrBlank()
-        TargetType.BARK -> serverUrl.startsWith("http") && !fields["deviceKey"].isNullOrBlank()
+        TargetType.EMAIL -> !fields["smtpHost"].isNullOrBlank() && !fields["to"].isNullOrBlank() &&
+            UrlValidator.validPort(fields["smtpPort"] ?: "465") != null
+        TargetType.GENERIC -> UrlValidator.isHttpUrl(url)
+        TargetType.NTFY -> UrlValidator.isHttpUrl(serverUrl) && !fields["topic"].isNullOrBlank()
+        TargetType.BARK -> UrlValidator.isHttpUrl(serverUrl) && !fields["deviceKey"].isNullOrBlank()
         TargetType.TELEGRAM -> !fields["botToken"].isNullOrBlank() && !fields["chatId"].isNullOrBlank()
         TargetType.SERVERCHAN -> !fields["sendKey"].isNullOrBlank()
         TargetType.PUSHPLUS -> !fields["token"].isNullOrBlank()
-        else -> url.startsWith("https://")
+        else -> UrlValidator.isHttpUrl(url) && url.startsWith("https://")
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,7 +345,7 @@ private fun TargetStep(
                         val config: TargetConfig = when (selectedType) {
                             TargetType.EMAIL -> EmailConfig(
                                 fields["smtpHost"].orEmpty().trim(),
-                                fields["smtpPort"].orEmpty().toIntOrNull() ?: 465,
+                                UrlValidator.validPort(fields["smtpPort"]) ?: 465,
                                 fields["security"] ?: "SSL",
                                 fields["username"].orEmpty().trim(),
                                 fields["password"].orEmpty(),

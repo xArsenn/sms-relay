@@ -3,6 +3,7 @@ package com.github.xarsenn.smsrelay.forwarder
 import android.util.Base64
 import com.github.xarsenn.smsrelay.data.BarkConfig
 import com.github.xarsenn.smsrelay.data.DingtalkConfig
+import com.github.xarsenn.smsrelay.data.ErrorSanitizer
 import com.github.xarsenn.smsrelay.data.FeishuConfig
 import com.github.xarsenn.smsrelay.data.GenericConfig
 import com.github.xarsenn.smsrelay.data.NtfyConfig
@@ -84,7 +85,7 @@ private suspend fun postJson(url: String, json: String, extraHeaders: Map<String
         Http.client.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw ForwardException("HTTP ${response.code}: ${text.take(200)}", isRetryableStatus(response.code))
+                throw ForwardException("HTTP ${response.code}: ${ErrorSanitizer.sanitize(text)}", isRetryableStatus(response.code))
             }
             text
         }
@@ -98,7 +99,7 @@ private suspend fun postText(url: String, text: String, extraHeaders: Map<String
         Http.client.newCall(builder.build()).execute().use { response ->
             val result = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw ForwardException("HTTP ${response.code}: ${result.take(200)}", isRetryableStatus(response.code))
+                throw ForwardException("HTTP ${response.code}: ${ErrorSanitizer.sanitize(result)}", isRetryableStatus(response.code))
             }
             result
         }
@@ -112,7 +113,7 @@ private suspend fun postForm(url: String, params: Map<String, String>): String =
         Http.client.newCall(Request.Builder().url(url).post(form).build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw ForwardException("HTTP ${response.code}: ${text.take(200)}", isRetryableStatus(response.code))
+                throw ForwardException("HTTP ${response.code}: ${ErrorSanitizer.sanitize(text)}", isRetryableStatus(response.code))
             }
             text
         }
@@ -125,7 +126,7 @@ private suspend fun getText(url: String, extraHeaders: Map<String, String> = emp
         Http.client.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw ForwardException("HTTP ${response.code}: ${text.take(200)}", isRetryableStatus(response.code))
+                throw ForwardException("HTTP ${response.code}: ${ErrorSanitizer.sanitize(text)}", isRetryableStatus(response.code))
             }
             text
         }

@@ -20,6 +20,14 @@ object RuleSchedule {
         zone: TimeZone = TimeZone.getDefault()
     ): Boolean {
         val cal = Calendar.getInstance(zone).apply { timeInMillis = now }
+        val start = QuietHours.parseTime(startText)
+        val end = QuietHours.parseTime(endText)
+        // 跨午夜时段（如 23:00-02:00）在次日凌晨仍属于前一天的生效日，星期按规则起始日判断
+        if (start != null && end != null && start > end &&
+            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE) < end
+        ) {
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
         val days = parseWeekdays(weekdays)
         if (days.isNotEmpty()) {
             val isoDay = when (cal.get(Calendar.DAY_OF_WEEK)) {

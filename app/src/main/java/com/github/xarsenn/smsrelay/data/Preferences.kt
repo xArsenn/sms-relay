@@ -9,6 +9,18 @@ import java.security.MessageDigest
 class Preferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("sms_relay_prefs", Context.MODE_PRIVATE)
 
+    init {
+        // v2.1.3：把旧版「元数据在前」的默认模板升级为「短信正文在前」。
+        // 仅对从未自定义模板（或仍保存着旧默认模板）的用户生效，自定义模板原样保留。
+        if (!prefs.getBoolean("template_migrated_v213", false)) {
+            val stored = prefs.getString("message_template", null)
+            if (stored == null || stored == LEGACY_DEFAULT_TEMPLATE) {
+                prefs.edit().putString("message_template", DEFAULT_TEMPLATE).apply()
+            }
+            prefs.edit().putBoolean("template_migrated_v213", true).apply()
+        }
+    }
+
     var masterEnabled: Boolean
         get() = prefs.getBoolean("master_enabled", true)
         set(value) = prefs.edit().putBoolean("master_enabled", value).apply()
@@ -24,6 +36,11 @@ class Preferences(context: Context) {
     var wifiOnly: Boolean
         get() = prefs.getBoolean("wifi_only", false)
         set(value) = prefs.edit().putBoolean("wifi_only", value).apply()
+
+    /** 是否允许明文 HTTP 通道（内网/自建服务）；关闭后所有 http:// 目标会被拦截 */
+    var allowCleartext: Boolean
+        get() = prefs.getBoolean("allow_cleartext", true)
+        set(value) = prefs.edit().putBoolean("allow_cleartext", value).apply()
 
     var notifyOnFailure: Boolean
         get() = prefs.getBoolean("notify_on_failure", true)
@@ -248,6 +265,7 @@ class Preferences(context: Context) {
         put("includeBody", includeBody)
         put("deviceLabel", deviceLabel)
         put("wifiOnly", wifiOnly)
+        put("allowCleartext", allowCleartext)
         put("notifyOnFailure", notifyOnFailure)
         put("quietEnabled", quietEnabled)
         put("quietStart", quietStart)
@@ -280,6 +298,7 @@ class Preferences(context: Context) {
         if (o.has("includeBody")) includeBody = o.optBoolean("includeBody", true)
         if (o.has("deviceLabel")) deviceLabel = o.optString("deviceLabel", deviceLabel)
         if (o.has("wifiOnly")) wifiOnly = o.optBoolean("wifiOnly", false)
+        if (o.has("allowCleartext")) allowCleartext = o.optBoolean("allowCleartext", true)
         if (o.has("notifyOnFailure")) notifyOnFailure = o.optBoolean("notifyOnFailure", true)
         if (o.has("quietEnabled")) quietEnabled = o.optBoolean("quietEnabled", false)
         if (o.has("quietStart")) quietStart = o.optString("quietStart", "23:00")
@@ -330,7 +349,12 @@ class Preferences(context: Context) {
     }
 
     companion object {
+        /** 短信正文放第一位，发件人 / 时间 / 设备等信息放在后面，便于第一时间看到内容 */
         const val DEFAULT_TEMPLATE =
+            "{body}\n\n———\n发件人：{sender}\n时间：{time}\n设备：{device} {sim}"
+
+        /** v2.1.2 及之前的默认模板，仅用于一次性升级识别 */
+        const val LEGACY_DEFAULT_TEMPLATE =
             "【短信转发 · {device} · {sim}】\n发件人：{sender}\n时间：{time}\n内容：\n{body}"
     }
 }

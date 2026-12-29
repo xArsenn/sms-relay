@@ -1,5 +1,7 @@
 package com.github.xarsenn.smsrelay.forwarder
 
+import com.github.xarsenn.smsrelay.data.SafeRegex
+
 /** 将短信中的验证码数字打码，避免验证码被转发到群聊造成账号风险。 */
 object VerificationCodeMasker {
     private val CODE_AFTER_KEYWORD = Regex(
@@ -32,8 +34,9 @@ object VerificationCodeMasker {
             if (idx <= 0) return@forEach
             val pattern = line.substring(0, idx).trim()
             val replacement = line.substring(idx + 2).trim()
-            if (pattern.isEmpty()) return@forEach
-            result = runCatching { Regex(pattern).replace(result, replacement) }.getOrDefault(result)
+            if (pattern.isEmpty() || pattern.length > SafeRegex.MAX_PATTERN_LENGTH) return@forEach
+            // 字面量替换 + 长度/耗时限制，避免 $ 组引用异常与灾难性回溯拖死后台派发
+            result = SafeRegex.literalReplace(pattern, result, replacement)
         }
         return result
     }

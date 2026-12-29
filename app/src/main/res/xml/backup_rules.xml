@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 短信内容、转发日志与配置均属敏感数据，禁止纳入 Android 云备份 (API <= 30) -->
 <full-backup-content>
     <exclude domain="sharedpref" path="sms_relay_prefs.xml" />
+    <exclude domain="database" path="sms_relay.db" />
+    <exclude domain="database" path="sms_relay.db-wal" />
+    <exclude domain="database" path="sms_relay.db-shm" />
+    <exclude domain="file" path="crash.log" />
+    <exclude domain="file" path="update" />
 </full-backup-content>

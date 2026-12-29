@@ -18,10 +18,14 @@ We will acknowledge within 72 hours and aim to publish a fix within 14 days, wit
 ## Security design
 
 - All SMTP passwords, WeCom App secrets, PushDeer PushKeys, bot secrets and device keys are encrypted at rest with Android Keystore AES-256-GCM (`SecretBox`).
-- `android:allowBackup="false"` prevents secrets from entering cloud backups.
-- Configuration exports redact passwords, bot secrets, sensitive Webhook URL query parameters and authentication headers.
+- `android:allowBackup="false"` plus explicit backup / device-transfer exclusions for the Room DB, WAL/SHM, preferences, crash log and update packages.
+- Configuration exports redact passwords, bot secrets, keyword-matched custom headers and Webhook URL query parameters, long opaque URL path segments and private ntfy topics.
+- In-app updates verify the GitHub asset SHA-256 `digest` **and** the APK signing certificate before installation; a mismatched package is deleted and refused.
 - `SmsReceiver` requires `android.permission.BROADCAST_SMS`, preventing forged broadcasts from third-party apps.
-- Verification codes are masked by default; custom redaction regex and "do not store body in logs" are available.
+- Verification-code masking is **opt-in** (off by default so OTP codes are forwarded intact); custom redaction regex and "do not store body in logs" are available. When body logging is off, neither the body nor its preview is written to the database.
+- Error responses are sanitised before they reach logs or notifications; failure notifications are `VISIBILITY_PRIVATE`.
+- Cleartext HTTP is allowed for self-hosted / LAN endpoints but can be disabled globally in Settings ("Allow cleartext HTTP").
+- User-supplied regexes run with length and time budgets to prevent catastrophic backtracking.
 - No analytics, crash reporting or telemetry SDKs are included.
 
 ## Known platform constraints

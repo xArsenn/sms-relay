@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 允许明文 HTTP：用户可能把 webhook 指向内网/自建的 http 服务（如 http://10.x.x.x:port） -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+<!--
+  允许明文 HTTP：用户可能把 webhook 指向内网/自建的 http:// 服务（如 http://10.x.x.x:port）。
+  Android 的 domain-config 不支持 CIDR 网段，故只能在此开启；应用内提供
+  「允许内网明文 HTTP」开关，关闭后会拦截所有 http:// 通道，公网通道请一律使用 HTTPS。
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

@@ -1,0 +1,5 @@
+- Fix intermittent SMS forwarding: immediate alarm backup, no scheduler collisions, silent drops now logged
+- SMS body first in forwarded messages (metadata after); reset-to-default button in Settings
+- Update packages verified by SHA-256 digest and signing certificate before install
+- Cleartext HTTP toggle, broader secret redaction, sanitised error logs and private notifications
+- Bounded user regexes, input validation, backup exclusions and 8 new regression tests

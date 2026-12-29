@@ -1,3 +1,6 @@
+// POST_NOTIFICATIONS 仅在 Build.VERSION.SDK_INT >= TIRAMISU 分支使用，Lint 的 InlinedApi 属误报
+@file:Suppress("InlinedApi")
+
 package com.github.xarsenn.smsrelay
 
 import android.Manifest
@@ -119,6 +122,10 @@ class MainActivity : FragmentActivity() {
             toast(tr("更新包不存在，请重新检查更新", "Update file missing; please check for updates again"))
             return
         }
+        if (!AppUpdater.verifyApkSignature(this, file)) {
+            toast(tr("更新包签名与当前应用不一致，已拒绝安装", "Update signature mismatch; installation blocked"))
+            return
+        }
         if (!packageManager.canRequestPackageInstalls()) {
             val opened = runCatching {
                 startActivity(
@@ -227,12 +234,17 @@ class MainActivity : FragmentActivity() {
                                     "发现新版本 v${info.versionName}，正在下载…",
                                     "New version v${info.versionName} found, downloading…"
                                 )
-                                val file = AppUpdater.downloadApk(this@MainActivity, info.apkUrl) { percent ->
-                                    updateMessage = tr(
-                                        "正在下载 v${info.versionName}… $percent%",
-                                        "Downloading v${info.versionName}… $percent%"
-                                    )
-                                }
+                                val file = AppUpdater.downloadApk(
+                                    context = this@MainActivity,
+                                    url = info.apkUrl,
+                                    onProgress = { percent ->
+                                        updateMessage = tr(
+                                            "正在下载 v${info.versionName}… $percent%",
+                                            "Downloading v${info.versionName}… $percent%"
+                                        )
+                                    },
+                                    expectedSha256 = info.sha256
+                                )
                                 updateReady = file.exists()
                                 updateMessage = tr(
                                     "v${info.versionName} 下载完成，点击「立即安装」",

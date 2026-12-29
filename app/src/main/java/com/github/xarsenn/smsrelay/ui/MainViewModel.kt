@@ -20,7 +20,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class MainViewModel(private val db: SmsRelayDatabase, private val context: Context) : ViewModel() {
+class MainViewModel(private val db: SmsRelayDatabase, context: Context) : ViewModel() {
+    // 只持有 applicationContext，不会泄漏 Activity；Lint 的 StaticFieldLeak 为误报
+    @Suppress("StaticFieldLeak")
+    private val context = context.applicationContext
     val preferences = Preferences(context)
     private val store = TargetStore(context)
     val settingsVersion = mutableIntStateOf(0)

@@ -48,6 +48,7 @@ import com.github.xarsenn.smsrelay.data.TargetConfig
 import com.github.xarsenn.smsrelay.data.TargetEntity
 import com.github.xarsenn.smsrelay.data.TargetType
 import com.github.xarsenn.smsrelay.data.TelegramConfig
+import com.github.xarsenn.smsrelay.data.UrlValidator
 import com.github.xarsenn.smsrelay.data.WecomAppConfig
 import com.github.xarsenn.smsrelay.data.WecomConfig
 
@@ -210,19 +211,19 @@ private fun TargetEditorDialog(
     val serverUrl = fields["serverUrl"].orEmpty().trim()
     val valid = when (type) {
         TargetType.EMAIL -> fields["smtpHost"].orBlank() && fields["to"].orBlank() &&
-            fields["smtpPort"].orEmpty().toIntOrNull() != null
-        TargetType.GENERIC -> url.startsWith("http://") || url.startsWith("https://")
-        TargetType.NTFY -> (serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) &&
+            UrlValidator.validPort(fields["smtpPort"]) != null
+        TargetType.GENERIC -> UrlValidator.isHttpUrl(url)
+        TargetType.NTFY -> UrlValidator.isHttpUrl(serverUrl) &&
             fields["topic"].orBlank()
         TargetType.TELEGRAM -> fields["botToken"].orBlank() && fields["chatId"].orBlank()
         TargetType.SERVERCHAN -> fields["sendKey"].orBlank()
         TargetType.PUSHPLUS -> fields["token"].orBlank()
-        TargetType.BARK -> (serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) && fields["deviceKey"].orBlank()
+        TargetType.BARK -> UrlValidator.isHttpUrl(serverUrl) && fields["deviceKey"].orBlank()
         TargetType.WECOM_APP -> fields["corpId"].orBlank() && fields["secret"].orBlank() &&
             fields["agentId"].orBlank()
-        TargetType.PUSHDEER -> (serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) &&
+        TargetType.PUSHDEER -> UrlValidator.isHttpUrl(serverUrl) &&
             fields["pushKey"].orBlank()
-        else -> url.startsWith("https://")
+        else -> UrlValidator.isHttpUrl(url) && url.startsWith("https://")
     }
 
     AlertDialog(

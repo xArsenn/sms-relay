@@ -18,16 +18,20 @@ object NotificationHelper {
     private const val CHANNEL_ID = "sms_relay_errors"
     private const val NOTIFICATION_ID = 1001
     private const val RESULT_NOTIFICATION_ID = 1002
+    private val HTTP_CODE = Regex("HTTP\\s+\\d{3}")
+    private val URL_PATTERN = Regex("https?://\\S+")
 
     fun ensureChannel(context: Context) = runCatching {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return@runCatching
         val manager = context.getSystemService(NotificationManager::class.java) ?: return@runCatching
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return@runCatching
         val channel = NotificationChannel(
             CHANNEL_ID,
             "转发失败提醒",
             NotificationManager.IMPORTANCE_DEFAULT
-        ).apply { description = "短信转发失败时发出提醒，点击可打开应用或一键重发" }
+        ).apply {
+            description = "短信转发失败时发出提醒，点击可打开应用或一键重发"
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
+        }
         manager.createNotificationChannel(channel)
     }
 
@@ -37,8 +41,16 @@ object NotificationHelper {
             PackageManager.PERMISSION_GRANTED
     }
 
-    private fun flags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+    private fun flags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    /** 通知只展示简短错误摘要，绝不把服务器响应原文（可能回显短信正文或密钥）放到锁屏上 */
+    private fun briefError(error: String): String {
+        val code = HTTP_CODE.find(error)?.value
+        if (code != null) return code
+        return error.lineSequence().firstOrNull().orEmpty()
+            .replace(URL_PATTERN, "(链接)")
+            .take(60)
+    }
 
     fun notifyFailure(context: Context, targetName: String, sender: String, error: String, logId: Long = 0) = runCatching {
         if (!canNotify(context)) return@runCatching
@@ -48,11 +60,13 @@ object NotificationHelper {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(context, 0, intent, flags())
+        val summary = briefError(error)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle("短信转发失败：$targetName")
-            .setContentText("发件人 $sender · ${error.take(120)}")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("发件人：$sender\n失败原因：$error"))
+            .setContentText("发件人 $sender · $summary")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("发件人：$sender\n失败原因：$summary"))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
 
@@ -75,7 +89,8 @@ object NotificationHelper {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle(title)
-            .setContentText(text.take(160))
+            .setContentText(briefError(text).take(160))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(PendingIntent.getActivity(context, 0, intent, flags()))
             .setAutoCancel(true)
             .build()

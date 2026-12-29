@@ -78,4 +78,10 @@ interface PendingDao {
 
     @Query("SELECT COUNT(*) FROM pending")
     suspend fun count(): Int
+
+    @Query("DELETE FROM pending WHERE created_at < :before")
+    suspend fun deleteOlderThan(before: Long)
+
+    @Query("DELETE FROM pending WHERE id NOT IN (SELECT id FROM pending ORDER BY created_at DESC LIMIT :keep)")
+    suspend fun keepLatest(keep: Int)
 }

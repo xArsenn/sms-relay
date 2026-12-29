@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.1.3 (versionCode 9)
+
+**Reliability — fixes the "sometimes SMS are not forwarded" issue**
+
+- **Immediate alarm fallback**: every enqueued SMS now schedules an `AlarmManager.setExactAndAllowWhileIdle` backup trigger (1.5 s), so a ROM-suspended WorkManager no longer leaves messages stuck until the app is opened
+- **No more scheduler collisions**: distinct request codes / PendingIntents per reason (enqueue, retry, quiet hours, network, boot, drain); `drain()` re-schedules when the queue still has items instead of cancelling everything
+- Unique WorkManager names now include a random suffix, so two messages from the same sender in the same millisecond are no longer deduplicated by the scheduler
+- **Silent drops are logged**: master switch off, whitelist/blacklist, no matched rule, dedup hit and hourly limit each write a SYSTEM log with the reason
+- Rule time windows are evaluated against the SMS arrival time, not the replay time
+- Queue hygiene: max 500 pending / 7 days retention, bounded 8 s DB write in `goAsync()`, exponential retry with an "abandoned" log after 3 attempts
+- Relaxed network detection (VPN / campus networks without `NET_CAPABILITY_INTERNET`), cross-midnight weekday fix, stricter MIUI app-op reporting (`MODE_FOREGROUND` flagged as possibly restricted)
+
+**Message format**
+
+- Default template is now **SMS body first**, metadata after: `{body}\n\n———\n发件人：{sender}\n时间：{time}\n设备：{device} {sim}`
+- Existing installs that never customised the template are migrated on upgrade; custom templates stay untouched, and Settings has a "Reset to default" button
+
+**Security**
+
+- In-app update verifies the GitHub Release asset SHA-256 `digest` and the APK signing certificate before installation
+- `allowCleartext` setting ("Allow cleartext HTTP", default on for LAN/self-hosted endpoints); when off, any `http://` target is blocked, and the network security config documents the risk
+- Error responses are sanitised before reaching logs or the lock screen (URLs, opaque tokens, echoed SMS body stripped); failure notifications are `VISIBILITY_PRIVATE`
+- `storeBodyInLogs=false` no longer stores the first 60 characters of the body
+- Configuration export redaction now uses keyword matching (`auth|token|key|secret|password|pwd|sign|cookie|credential|code`) for custom headers and URL query params, plus long opaque URL path segments and private ntfy topics; restore keeps user-modified non-secret params
+- Backup / device-transfer rules explicitly exclude Room DB, WAL/SHM, preferences, crash log and update packages
+- User regexes are bounded by pattern/input length and a 300 ms matching budget (no catastrophic backtracking); `$` in custom redaction replacements is treated literally
+- URL / SMTP port validation at save time; Webhook/bot settings require a valid host and port 1..65535
+
+**Quality**
+
+- Removed an accidentally committed JVM crash log; added `hs_err_pid*.log` / `replay_pid*.log` to `.gitignore`
+- Lint: 0 errors, 12 informational warnings (dependency updates, Play battery policy)
+- 32 JVM unit tests pass, including 8 new v2.1.3 regression tests
+- MainActivity / SetupWizard labels and ViewModel context handling cleaned up
+
 ## 2.1.2 (versionCode 8)
 
 - **Fix cleartext HTTP webhooks**: allow plain `http://` endpoints (e.g. self-hosted / LAN services such as `http://10.x.x.x:port/...`) via a network security config; previously requests failed with "CLEARTEXT communication ... not permitted by network security policy"

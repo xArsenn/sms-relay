@@ -17,6 +17,10 @@ build/
 *.ap_
 *.dex
 
+# JVM crash / profiler dumps
+hs_err_pid*.log
+replay_pid*.log
+
 # OS / editor
 .DS_Store
 Thumbs.db
