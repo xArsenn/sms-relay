@@ -1,0 +1,3 @@
+- In-app updates from GitHub Releases with download progress
+- MIUI diagnostics for notification SMS and autostart permissions
+- Clearer SMTP hints when authentication is rejected (535)

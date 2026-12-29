@@ -1,0 +1,1 @@
+- Allow cleartext http:// webhooks for self-hosted / LAN endpoints

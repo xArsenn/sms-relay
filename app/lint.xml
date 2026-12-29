@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- adaptive-icon 必须放在 mipmap-anydpi-v26 下（AAPT 不接受无版本限定的 anydpi），
+         minSdk=26 时 Lint 的 ObsoleteSdkInt 属于误报 -->
+    <issue id="ObsoleteSdkInt" severity="ignore" />
+</lint>

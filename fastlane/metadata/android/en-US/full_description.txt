@@ -1,17 +1,18 @@
-SmsRelay automatically forwards incoming Android SMS to the destinations you configure, with no backend and no third-party relay.
+SmsRelay automatically forwards incoming Android SMS and device events to the destinations you configure, with no backend and no third-party relay.
 
-Supported destinations (10):
-- Email via SMTP (SSL / STARTTLS, AUTH PLAIN and LOGIN)
-- WeCom, DingTalk (with signing) and Feishu (with signing) group bots
-- ntfy, Telegram Bot, Bark (push to iPhone), ServerChan, PushPlus
-- Custom Webhook with custom headers and JSON body template
+12 destinations:
+- Email via SMTP (SSL / STARTTLS, AUTH PLAIN and LOGIN, custom subject)
+- WeCom group bot and WeCom App message, DingTalk (signed), Feishu (signed)
+- ntfy, Telegram Bot, Bark (push to iPhone), ServerChan, PushPlus, PushDeer
+- Custom Webhook (GET / POST, custom headers and JSON body template)
 
 Highlights:
-- Rule engine: regex or substring matching, sender/body/SIM conditions, priority, stop-on-match, sender whitelist
-- Rule dry-run: preview which rules and channels a sample message would hit before sending
-- Reliability: pending queue persisted in Room, automatic rescheduling after quiet hours or reboot, exponential backoff for temporary failures
-- Privacy: verification codes masked by default, custom redaction regex, optional hidden body, no body stored in logs, optional app lock
-- Security: SMTP passwords and bot secrets encrypted with Android Keystore (AES-256-GCM); exported backups redact all secrets
-- Diagnostics: one-tap status check for permissions, battery optimization, exact alarms and queue health
+- Rule engine: regex or substring matching, AND / OR logic, exclude pattern, sender/body/SIM conditions, per-rule time window and weekdays, priority and stop-on-match
+- Device events: missed calls, low battery alerts and boot notifications
+- Reliability: Room-backed pending queue as the single source of truth, immediate exact-alarm fallback, quiet hours, exponential backoff and boot recovery
+- Privacy: optional verification-code masking, custom redaction regex, hidden body, no-body-in-logs, optional biometric app lock
+- Security: passwords and bot secrets encrypted with Android Keystore (AES-256-GCM); in-app updates verify the release SHA-256 digest and APK signing certificate; exported backups redact secrets
+- Diagnostics: one-tap status check for permissions, MIUI app ops, battery optimization, exact alarms and queue health
+- In-app language (System / Chinese / English) and theme switch
 
-Android only. iOS does not allow third-party apps to read SMS. Source code, privacy policy and issue tracker are available on GitHub.
+Android only. iOS does not allow third-party apps to read SMS; install Bark on the iPhone and add a Bark channel to receive notifications there. Source code, privacy policy and issue tracker are available on GitHub.

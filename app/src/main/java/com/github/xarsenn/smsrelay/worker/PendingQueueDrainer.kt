@@ -3,6 +3,7 @@ package com.github.xarsenn.smsrelay.worker
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.github.xarsenn.smsrelay.data.LogEntity
 import com.github.xarsenn.smsrelay.data.PendingEntity
 import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.data.SmsRelayDatabase
@@ -127,11 +128,29 @@ class PendingQueueDrainer(context: Context) {
         db.logDao().keepLatest(500)
     }
 
+    /** 清理过期/超限队列，并写一条 SYSTEM 日志，避免这层丢弃成为排障盲区。 */
     private suspend fun cleanupQueue() {
+        val before = runCatching { db.pendingDao().count() }.getOrDefault(0)
         val cutoff = System.currentTimeMillis() - MAX_PENDING_AGE_MS
         runCatching {
             db.pendingDao().deleteOlderThan(cutoff)
             db.pendingDao().keepLatest(MAX_PENDING)
+        }
+        val dropped = before - runCatching { db.pendingDao().count() }.getOrDefault(before)
+        if (dropped > 0) {
+            runCatching {
+                db.logDao().insert(
+                    LogEntity(
+                        timestamp = System.currentTimeMillis(),
+                        sender = "转发流程",
+                        bodyPreview = "（已隐藏）",
+                        targetName = "转发流程",
+                        targetType = "SYSTEM",
+                        success = false,
+                        error = "队列清理：丢弃 $dropped 条超过 7 天或超出 500 条上限的待发短信"
+                    )
+                )
+            }
         }
     }
 
