@@ -11,7 +11,7 @@ import androidx.core.content.ContextCompat
 
 enum class StatusAction {
     SMS_PERMISSION, NOTIFICATION_PERMISSION, CALL_LOG_PERMISSION, BATTERY_OPTIMIZATION, EXACT_ALARM,
-    MIUI_NOTIFICATION_SMS
+    MIUI_NOTIFICATION_SMS, MIUI_AUTO_START
 }
 
 data class StatusCheck(
@@ -27,19 +27,21 @@ object StatusDiagnostics {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
-    /**
-     * MIUI 对带 miui.intent.SERVICE_NUMBER 标记的验证码/服务号短信会额外检查
-     * OP_READ_NOTIFICATION_SMS(10018)，未允许时直接跳过短信广播。非 MIUI 设备返回 true。
-     */
-    fun miuiNotificationSmsAllowed(context: Context): Boolean = runCatching {
+    /** 读取 MIUI 自定义 appop；非 MIUI 设备或无该 op 时返回 true。MODE_ALLOWED=0、MODE_DEFAULT=3 为允许。 */
+    private fun miuiOpAllowed(context: Context, code: Int): Boolean = runCatching {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) ?: return true
         val check = ops.javaClass.getMethod(
             "checkOperation", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java
         )
-        val mode = check.invoke(ops, 10018, Process.myUid(), context.packageName) as? Int ?: return true
-        // MODE_ALLOWED=0、MODE_DEFAULT=3 均可正常接收；MODE_IGNORED=1 表示被 MIUI 拦截
+        val mode = check.invoke(ops, code, Process.myUid(), context.packageName) as? Int ?: return true
         mode == 0 || mode == 3
     }.getOrDefault(true)
+
+    /** OP_READ_NOTIFICATION_SMS(10018)：MIUI 对验证码/服务号短信的额外检查 */
+    fun miuiNotificationSmsAllowed(context: Context): Boolean = miuiOpAllowed(context, 10018)
+
+    /** OP_AUTO_START(10008)：MIUI 禁止广播拉起未运行进程时会直接丢弃短信 */
+    fun miuiAutoStartAllowed(context: Context): Boolean = miuiOpAllowed(context, 10008)
 
     fun collect(
         context: Context,
@@ -61,6 +63,13 @@ object StatusDiagnostics {
             "MIUI 通知类短信", miuiSmsOk,
             if (miuiSmsOk) "验证码/服务号短信可正常接收" else "未允许，验证码短信会被 MIUI 拦截，请在应用权限中开启「通知类短信」",
             if (miuiSmsOk) null else StatusAction.MIUI_NOTIFICATION_SMS
+        )
+
+        val miuiAutoStartOk = miuiAutoStartAllowed(context)
+        checks += StatusCheck(
+            "MIUI 自启动", miuiAutoStartOk,
+            if (miuiAutoStartOk) "后台未运行时也能被短信广播拉起" else "未允许，应用未在后台时短信广播会被系统丢弃，请开启「自启动」",
+            if (miuiAutoStartOk) null else StatusAction.MIUI_AUTO_START
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

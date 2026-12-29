@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -81,6 +82,19 @@ class MainActivity : FragmentActivity() {
         copyToClipboard("SmsRelay 配置备份", json, tr("配置已复制到剪贴板（密钥已脱敏）", "Config copied (secrets redacted)"))
     }
 
+    private fun openMiuiPermissionSettings(fallbackMessage: String) {
+        val opened = runCatching {
+            startActivity(Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                putExtra("extra_pkgname", packageName)
+            })
+        }.isSuccess || runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+            )
+        }.isSuccess
+        if (!opened) toast(fallbackMessage)
+    }
+
     private fun requestBatteryOptimization() {
         try {
             startActivity(
@@ -106,25 +120,20 @@ class MainActivity : FragmentActivity() {
             StatusAction.CALL_LOG_PERMISSION -> requestCallLog()
             StatusAction.BATTERY_OPTIMIZATION -> requestBatteryOptimization()
             StatusAction.NOTIFICATION_PERMISSION -> requestNotifications()
-            StatusAction.MIUI_NOTIFICATION_SMS -> {
+            StatusAction.MIUI_NOTIFICATION_SMS -> openMiuiPermissionSettings(
+                tr("请到系统设置 → 应用管理 → 权限中开启「通知类短信」",
+                    "Enable notification SMS permission in system app settings")
+            )
+            StatusAction.MIUI_AUTO_START -> {
                 val opened = runCatching {
-                    startActivity(Intent("miui.intent.action.APP_PERM_EDITOR").apply {
-                        putExtra("extra_pkgname", packageName)
-                    })
+                    startActivity(Intent().setComponent(
+                        ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
+                    ))
                 }.isSuccess
-                if (!opened) {
-                    runCatching {
-                        startActivity(
-                            Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:$packageName")
-                            )
-                        )
-                    }.onFailure {
-                        toast(tr("请到系统设置 → 应用管理 → 权限中开启「通知类短信」",
-                            "Enable notification SMS permission in system app settings"))
-                    }
-                }
+                if (!opened) openMiuiPermissionSettings(
+                    tr("请到系统设置 → 应用管理 → 自启动中允许本应用",
+                        "Enable autostart for this app in system settings")
+                )
             }
             StatusAction.EXACT_ALARM -> {
                 if (Build.VERSION.SDK_INT >= 31) {
