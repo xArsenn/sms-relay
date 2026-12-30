@@ -22,6 +22,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (body.isBlank()) return
         val timestamp = messages.first().timestampMillis.let { if (it > 0) it else System.currentTimeMillis() }
         val subId = intent.getIntExtra("subscription", -1)
+            .takeIf { it >= 0 } ?: intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_ID", -1)
         val slotIndex = intent.getIntExtra("android.telephony.extra.SLOT_INDEX", -1)
             .takeIf { it >= 0 } ?: intent.getIntExtra("slot", -1)
 

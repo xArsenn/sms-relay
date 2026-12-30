@@ -47,10 +47,28 @@ class Preferences(context: Context) {
         get() = prefs.getBoolean("observer_fallback", true)
         set(value) = prefs.edit().putBoolean("observer_fallback", value).apply()
 
-    /** 内容观察者已处理的最大短信 _id；-1 表示首次启用需初始化基线 */
+    /** 内容观察者已处理的最大短信 _id；仅作记录，不再作为扫描的唯一闸门 */
     var lastObservedSmsId: Long
         get() = prefs.getLong("last_observed_sms_id", -1L)
         set(value) = prefs.edit().putLong("last_observed_sms_id", value).apply()
+
+    /** 兜底扫描已处理过的短信 _id：持久化去重，避免基线被污染时漏扫或重复转发 */
+    fun getProcessedSmsIds(): Set<Long> = readKeyTimePairs("processed_sms_ids_json")
+        .mapNotNull { it.first.toLongOrNull() }
+        .toSet()
+
+    fun markProcessedSmsIds(ids: Collection<Long>, now: Long = System.currentTimeMillis()) {
+        if (ids.isEmpty()) return
+        val maxEntries = 200
+        val entries = readKeyTimePairs("processed_sms_ids_json").toMutableList()
+        val existing = entries.map { it.first }.toMutableSet()
+        ids.forEach { id ->
+            val key = id.toString()
+            if (existing.add(key)) entries.add(key to now)
+        }
+        while (entries.size > maxEntries) entries.removeAt(0)
+        writeKeyTimePairs("processed_sms_ids_json", entries)
+    }
 
     var notifyOnFailure: Boolean
         get() = prefs.getBoolean("notify_on_failure", true)
@@ -256,22 +274,36 @@ class Preferences(context: Context) {
         return true
     }
 
-    /** 优先使用广播中的真实卡槽号，其次按 subId 出现顺序推断「卡 1 / 卡 2」，并附带卡槽别名 */
-    fun simLabelFor(subId: Int, slotIndex: Int = -1): String {
-        val slot = if (slotIndex in 0..9) {
-            slotIndex
-        } else {
-            if (subId < 0) return ""
-            val arr = runCatching { JSONArray(prefs.getString("known_subs_json", "[]") ?: "[]") }
-                .getOrDefault(JSONArray())
-            val known = (0 until arr.length()).map { arr.optInt(it) }.toMutableList()
-            if (!known.contains(subId)) {
-                known.add(subId)
-                prefs.edit().putString("known_subs_json", JSONArray(known).toString()).apply()
-            }
-            known.sort()
-            known.indexOf(subId)
+    private fun readSubSlotMap(): Map<Int, Int> = runCatching {
+        val o = JSONObject(prefs.getString("sub_slot_map_json", "{}") ?: "{}")
+        val keys = o.keys()
+        val result = mutableMapOf<Int, Int>()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            result[key.toIntOrNull() ?: continue] = o.optInt(key, -1)
         }
+        result.filterValues { it in 0..1 }
+    }.getOrDefault(emptyMap())
+
+    private fun writeSubSlotMap(map: Map<Int, Int>) {
+        val o = JSONObject()
+        map.forEach { (subId, slot) -> o.put(subId.toString(), slot) }
+        prefs.edit().putString("sub_slot_map_json", o.toString()).apply()
+    }
+
+    /** 广播带到真实槽位时校准持久化映射，避免换卡 / subId 重注册后错位 */
+    fun calibrateSubSlot(subId: Int, slotIndex: Int) {
+        if (subId < 0 || slotIndex !in 0..1) return
+        val current = readSubSlotMap()
+        val (updated, _) = SimSlotMapper.resolve(current, subId, slotIndex)
+        if (updated != current) writeSubSlotMap(updated)
+    }
+
+    /** 使用持久化的 subId↔槽位映射生成「卡 1 Annie」/「卡 2 JJ」，不再依赖排序猜槽 */
+    fun simLabelFor(subId: Int, slotIndex: Int = -1): String {
+        val current = readSubSlotMap()
+        val (updated, slot) = SimSlotMapper.resolve(current, subId, slotIndex)
+        if (updated != current) writeSubSlotMap(updated)
         if (slot < 0) return ""
         val name = when (slot) {
             0 -> simSlot1Name
@@ -387,5 +419,24 @@ class Preferences(context: Context) {
         /** v2.1.2 及之前的默认模板，仅用于一次性升级识别 */
         const val LEGACY_DEFAULT_TEMPLATE =
             "【短信转发 · {device} · {sim}】\n发件人：{sender}\n时间：{time}\n内容：\n{body}"
+    }
+}
+
+/** 纯 Kotlin 的 subId↔卡槽解析策略，便于独立单测；不依赖系统 API 或排序猜测。 */
+object SimSlotMapper {
+    /** 返回更新后的映射和解析出的卡槽号（0/1，-1 表示未知） */
+    fun resolve(map: Map<Int, Int>, subId: Int, slotIndex: Int = -1): Pair<Map<Int, Int>, Int> {
+        if (subId < 0 && slotIndex !in 0..1) return map to -1
+        if (slotIndex in 0..1) {
+            // 广播给出了真实槽位：替换该槽位的旧 subId，保证 1:1 校准
+            val updated = map.filter { it.value != slotIndex }.toMutableMap()
+            if (subId >= 0) updated[subId] = slotIndex
+            return updated to slotIndex
+        }
+        map[subId]?.let { return map to it }
+        // 新 subId：占用尚未映射的槽位（优先卡 1，其次卡 2），避免排序错位
+        val used = map.values.toSet()
+        val free = listOf(0, 1).firstOrNull { it !in used } ?: return map to -1
+        return (map + (subId to free)) to free
     }
 }

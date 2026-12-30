@@ -134,23 +134,27 @@ class ForwardDispatcher(context: Context) {
             template = prefs.messageTemplate,
             code = VerificationCodeExtractor.extract(safeBody)
         )
+        // 去重按「发件人+正文+目标通道」计算：双卡收到同一短信时已发过的通道不重复发，未发过的通道照常发
+        val pendingTargets = targetIds.filter { id ->
+            isRetry || !prefs.isDuplicate(sender, body, now, id)
+        }
+        if (pendingTargets.isEmpty()) {
+            logSkipped(I18n.t("命中去重窗口（${prefs.dedupSeconds} 秒内已转发到相同通道）",
+                "Duplicate within ${prefs.dedupSeconds}s dedup window for all target channels"),
+                sender, body, timestamp, simLabel)
+            return DispatchOutcome.Done
+        }
+        // 限流按「短信条数」而非「目标通道数」计一次：一条短信转群+邮箱只扣 1 条配额
+        if (!isRetry && !prefs.checkHourlyLimit(now)) {
+            logSkipped(I18n.t("达到每小时转发上限（${prefs.hourlyLimit} 条）",
+                "Hourly forwarding limit reached (${prefs.hourlyLimit})"), sender, body, timestamp, simLabel)
+            return DispatchOutcome.Done
+        }
+
         val retryableFailures = mutableListOf<Pair<Long, String>>()
-        var attempted = 0
-        var dedupSkipped = 0
-        for (id in targetIds) {
+        for (id in pendingTargets) {
             val target = targets[id] ?: continue
-            // 去重按「发件人+正文+目标通道」计算：双卡收到同一短信时已发过的通道不重复发，未发过的通道照常发
-            if (!isRetry && prefs.isDuplicate(sender, body, now, id)) {
-                dedupSkipped++
-                continue
-            }
-            if (!isRetry && !prefs.checkHourlyLimit(now)) {
-                logSkipped(I18n.t("达到每小时转发上限（${prefs.hourlyLimit} 条）",
-                    "Hourly forwarding limit reached (${prefs.hourlyLimit})"), sender, body, timestamp, simLabel)
-                return DispatchOutcome.Done
-            }
             if (!isRetry) prefs.recordDedup(sender, body, now, id)
-            attempted++
             val outcome = sendTo(
                 target = target,
                 payload = payload.copy(template = target.template.ifBlank { prefs.messageTemplate }),
@@ -163,11 +167,6 @@ class ForwardDispatcher(context: Context) {
             if (outcome.retryable && outcome.error != null) {
                 retryableFailures += id to outcome.error
             }
-        }
-        if (attempted == 0 && dedupSkipped > 0) {
-            logSkipped(I18n.t("命中去重窗口（${prefs.dedupSeconds} 秒内已转发到相同通道）",
-                "Duplicate within ${prefs.dedupSeconds}s dedup window for all target channels"),
-                sender, body, timestamp, simLabel)
         }
         return if (retryableFailures.isNotEmpty()) {
             DispatchOutcome.RetryableFailure(

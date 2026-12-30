@@ -6,6 +6,7 @@ import com.github.xarsenn.smsrelay.data.RuleEntity
 import com.github.xarsenn.smsrelay.data.RuleLogic
 import com.github.xarsenn.smsrelay.data.RuleMode
 import com.github.xarsenn.smsrelay.data.RuleSchedule
+import com.github.xarsenn.smsrelay.data.SimSlotMapper
 import com.github.xarsenn.smsrelay.forwarder.ForwardPayload
 import com.github.xarsenn.smsrelay.forwarder.VerificationCodeMasker
 import com.github.xarsenn.smsrelay.worker.PendingQueueDrainer
@@ -204,11 +205,32 @@ class ForwardingLogicTest {
         val now = timeAt(16, 12)
         // 刚收到的新短信与服务重启时间无关，必须可处理
         assertTrue(SmsScanPolicy.shouldProcess("10688341112366", "验证码 875130", now - 2_000L, now))
-        assertFalse(SmsScanPolicy.shouldProcess("10688341112366", "验证码 875130", now - 11 * 60_000L, now))
+        assertTrue(SmsScanPolicy.shouldProcess("10688341112366", "验证码 875130", now - 14 * 60_000L, now))
+        assertFalse(SmsScanPolicy.shouldProcess("10688341112366", "验证码 875130", now - 16 * 60_000L, now))
         assertFalse(SmsScanPolicy.shouldProcess("", "验证码 875130", now, now))
         assertFalse(SmsScanPolicy.shouldProcess("10688341112366", "验证码 875130", now + 120_000L, now))
         // 基线只由真正处理过的 _id 推进，跳过的不计入
         assertEquals(1503L, SmsScanPolicy.advanceBaseline(1503L, emptyList()))
         assertEquals(1504L, SmsScanPolicy.advanceBaseline(1503L, listOf(1504L)))
+    }
+
+    @Test
+    fun simSlotMapperCalibratesAndNeverDependsOnSorting() {
+        // 广播校准 subId=1 → 卡槽 2（index 1）
+        val step1 = SimSlotMapper.resolve(emptyMap(), 1, 1)
+        assertEquals(1, step1.second)
+        assertEquals(mapOf(1 to 1), step1.first)
+        // 新 subId=3 出现时占用唯一空槽 0，而不是按排序挤掉已有映射
+        val step2 = SimSlotMapper.resolve(step1.first, 3)
+        assertEquals(0, step2.second)
+        assertEquals(mapOf(1 to 1, 3 to 0), step2.first)
+        // 再次校准把 subId=3 归到槽 1，旧的 1 自动释放
+        val step3 = SimSlotMapper.resolve(step2.first, 3, 1)
+        assertEquals(1, step3.second)
+        assertEquals(mapOf(3 to 1), step3.first)
+        // 两个槽都占满后，未知 subId 返回 -1，不硬塞进已有卡槽
+        val full = mapOf(1 to 0, 3 to 1)
+        assertEquals(-1, SimSlotMapper.resolve(full, 9).second)
+        assertEquals(-1, SimSlotMapper.resolve(emptyMap(), -1).second)
     }
 }

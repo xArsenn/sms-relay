@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0 (versionCode 15)
+
+- **Baseline-independent fallback scanning**: the SMS fallback no longer relies on a single monotonic `_id` baseline that could get stuck past unprocessed messages. It scans the last 15 minutes of incoming SMS and deduplicates by a persisted set of processed `_id`s, so a missed broadcast can never cause permanent loss of future messages
+- **Stable SIM slot mapping**: replaced sorting-guessed subscription IDs with a persisted `subId → slot` map calibrated by real slot indices from SMS broadcasts; new subscription IDs take an unoccupied slot instead of shifting existing ones
+- **Hourly limit per message**: the hourly forwarding cap now counts once per SMS instead of once per target channel
+- **Fallback service guard**: the observer service no longer registers a ContentObserver when foreground start fails
+- **Diagnostics**: fallback scanner logs its window, scanned count and newly captured count
+
 ## 2.1.8 (versionCode 14)
 
 - **SMS fallback reliability**: the observed `_id` baseline is now committed only after a message has been evaluated and enqueued, so a freshly arrived SMS can never be permanently marked as "already seen" when filtered

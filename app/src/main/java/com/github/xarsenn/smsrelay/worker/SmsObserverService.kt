@@ -35,6 +35,7 @@ class SmsObserverService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val handler = Handler(Looper.getMainLooper())
     private var observer: ContentObserver? = null
+    private var foregroundStarted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -43,6 +44,7 @@ class SmsObserverService : Service() {
         runCatching {
             NotificationHelper.ensureForegroundChannel(this)
             startForeground(NotificationHelper.FOREGROUND_ID, NotificationHelper.foregroundNotification(this))
+            foregroundStarted = true
         }.onFailure {
             Log.e(TAG, "Unable to start foreground service", it)
             stopSelf()
@@ -50,6 +52,10 @@ class SmsObserverService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!foregroundStarted) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val prefs = Preferences(this)
         if (!prefs.observerFallbackEnabled) {
             stopSelf()

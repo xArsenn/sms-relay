@@ -14,12 +14,12 @@ import kotlinx.coroutines.sync.withLock
 /**
  * 扫描系统短信库的新收件，作为 SMS_RECEIVED 广播之外的可靠兜底。
  *
- * 关键约束：
- * - 基线 lastObservedSmsId 只在判定/入队完成后推进，绝不在过滤之前落盘，
- *   否则被过滤掉的新短信会被永久标记为「已处理」，再也不会被扫到。
- * - 不依赖服务启动时间 startedAt；只按短信自身时间窗口（10 分钟）过滤历史，
- *   避免服务重启后把刚收到的短信误判为历史。
- * - 由 ContentObserver 与定时闹钟共同调用，互斥串行执行。
+ * 关键约束（v2.1.9）：
+ * - 不再依赖单调递增的 lastObservedSmsId 作为唯一闸门。旧版若把基线推过头，
+ *   后续所有新短信都会被 `_id > lastId` 永远漏掉。
+ * - 改为按短信自身时间窗口（最近 15 分钟）扫描，并用持久化的已处理 _id 集合去重，
+ *   无论基线停在哪里都能捞回窗口内的新短信，且不会重复转发。
+ * - 由 ContentObserver 与 30 秒定时闹钟共同调用，互斥串行执行。
  */
 object SmsScanner {
     private const val TAG = "SmsRelayScanner"
@@ -34,22 +34,22 @@ object SmsScanner {
             PackageManager.PERMISSION_GRANTED
         ) return@withLock
 
-        var lastId = prefs.lastObservedSmsId
-        if (lastId < 0L) {
-            // 首次启用：只记录当前最大 _id，不补发历史短信
-            prefs.lastObservedSmsId = queryMaxId(app)
-            return@withLock
-        }
-
+        val now = System.currentTimeMillis()
+        val since = now - SmsScanPolicy.MAX_AGE_MS
         val cursor = runCatching {
             app.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
                 null,
-                "${Telephony.Sms.TYPE}=? AND ${Telephony.Sms._ID}>?",
-                arrayOf("1", lastId.toString()),
+                "${Telephony.Sms.TYPE}=? AND ${Telephony.Sms.DATE}>?",
+                arrayOf("1", since.toString()),
                 "${Telephony.Sms._ID} ASC"
             )
         }.onFailure { Log.e(TAG, "SMS provider query failed", it) }.getOrNull() ?: return@withLock
+
+        val processed = prefs.getProcessedSmsIds()
+        val newlyProcessed = ArrayList<Long>()
+        var maxId = Long.MIN_VALUE
+        var scanned = 0
 
         cursor.use { c ->
             val idIdx = c.getColumnIndex(Telephony.Sms._ID)
@@ -61,21 +61,20 @@ object SmsScanner {
             val subIdx = firstColumn(c, "sub_id", "subscription_id", "sim_id")
             val slotIdx = firstColumn(c, "slot_id", "phone_id", "slot")
 
-            var scanned = 0
-            var advanced = lastId
-            val now = System.currentTimeMillis()
             while (c.moveToNext() && scanned < MAX_PER_PASS) {
                 scanned++
                 val id = c.getLong(idIdx)
+                maxId = maxOf(maxId, id)
+                if (id in processed) continue
                 val sender = if (addressIdx >= 0) c.getString(addressIdx).orEmpty() else ""
                 val body = c.getString(bodyIdx).orEmpty()
                 val timestamp = c.getLong(dateIdx)
                 if (!SmsScanPolicy.shouldProcess(sender, body, timestamp, now)) {
-                    advanced = maxOf(advanced, id)
+                    newlyProcessed += id
                     continue
                 }
                 if (!SmsIngestGuard.isNew(SmsIngestGuard.keyOf(sender, body, timestamp))) {
-                    advanced = maxOf(advanced, id)
+                    newlyProcessed += id
                     continue
                 }
                 val subId = if (subIdx >= 0) c.getInt(subIdx) else -1
@@ -89,23 +88,15 @@ object SmsScanner {
                     simLabel = simLabel,
                     tag = sender.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(24)
                 )
-                advanced = maxOf(advanced, id)
+                newlyProcessed += id
                 Log.i(TAG, "Fallback captured sms _id=$id")
             }
-            // 基线在全部判定/入队之后才推进，保证任何被跳过的新短信下一轮仍可重试
-            if (advanced > lastId) prefs.lastObservedSmsId = advanced
         }
+        // 判定/入队完成后才记录已处理 id；任何异常都不会让新短信被永久标记
+        prefs.markProcessedSmsIds(newlyProcessed, now)
+        if (maxId > prefs.lastObservedSmsId) prefs.lastObservedSmsId = maxId
+        Log.d(TAG, "scan window=${SmsScanPolicy.MAX_AGE_MS}ms scanned=$scanned new=${newlyProcessed.size} baseline=${prefs.lastObservedSmsId}")
     }
-
-    private fun queryMaxId(context: Context): Long = runCatching {
-        context.contentResolver.query(
-            Telephony.Sms.CONTENT_URI,
-            arrayOf(Telephony.Sms._ID),
-            null,
-            null,
-            "${Telephony.Sms._ID} DESC"
-        )?.use { if (it.moveToFirst()) it.getLong(0) else 0L } ?: 0L
-    }.getOrDefault(0L)
 
     private fun firstColumn(cursor: Cursor, vararg names: String): Int {
         for (name in names) {
@@ -118,7 +109,8 @@ object SmsScanner {
 
 /** 可独立单测的扫描判定与基线推进策略，保证「被过滤的短信不会推进基线」。 */
 object SmsScanPolicy {
-    const val MAX_AGE_MS = 10 * 60_000L
+    /** 兜底扫描窗口：15 分钟，兼顾 MIUI 长时间丢广播与避免补发过旧短信 */
+    const val MAX_AGE_MS = 15 * 60_000L
 
     fun shouldProcess(sender: String, body: String, timestamp: Long, now: Long): Boolean {
         if (sender.isBlank() || body.isBlank()) return false
