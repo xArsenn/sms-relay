@@ -290,9 +290,9 @@ class MainActivity : FragmentActivity() {
                 ActivityResultContracts.RequestPermission()
             ) { }
             val requestReadSms = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { granted ->
-                if (granted) {
+                ActivityResultContracts.RequestMultiplePermissions()
+            ) { results ->
+                if (results[Manifest.permission.READ_SMS] == true) {
                     SmsObserverService.start(this@MainActivity)
                     toast(tr("已授予读取短信权限，兜底监听已启动",
                         "READ_SMS granted; fallback watcher started"))
@@ -317,10 +317,14 @@ class MainActivity : FragmentActivity() {
                         requestCallLog.launch(Manifest.permission.READ_CALL_LOG)
                     }
                     if (vm.preferences.observerFallbackEnabled &&
-                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_SMS)
-                        != PackageManager.PERMISSION_GRANTED
+                        (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_SMS)
+                            != PackageManager.PERMISSION_GRANTED ||
+                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_PHONE_STATE)
+                            != PackageManager.PERMISSION_GRANTED)
                     ) {
-                        requestReadSms.launch(Manifest.permission.READ_SMS)
+                        requestReadSms.launch(
+                            arrayOf(Manifest.permission.READ_SMS, Manifest.permission.READ_PHONE_STATE)
+                        )
                     } else {
                         SmsObserverService.start(this@MainActivity)
                     }
@@ -485,7 +489,7 @@ class MainActivity : FragmentActivity() {
                                                     requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                                                 },
                                                 requestReadSms = {
-                                                    requestReadSms.launch(Manifest.permission.READ_SMS)
+                                                    requestReadSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.READ_PHONE_STATE))
                                                 }
                                             )
                                         },
@@ -517,7 +521,7 @@ class MainActivity : FragmentActivity() {
                                             ) {
                                                 SmsObserverService.start(this@MainActivity)
                                             } else {
-                                                requestReadSms.launch(Manifest.permission.READ_SMS)
+                                                requestReadSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.READ_PHONE_STATE))
                                             }
                                         }
                                     )

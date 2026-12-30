@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1 (versionCode 16)
+
+- **Authoritative SIM slot detection**: `simLabelFor` now resolves `subId → slot` directly from `SubscriptionManager` instead of trusting a persisted map seeded by sorting-guessed legacy `known_subs_json`. When `subId` values are not ordered by physical slot (e.g. slot 0 = subId 3, slot 1 = subId 1), the old map silently swapped 卡 1 / 卡 2 on MIUI devices where `SMS_RECEIVED` broadcasts are dropped. The real slot now overwrites any stale mapping on every capture; the legacy sort-based migration is removed
+- **READ_PHONE_STATE** is requested alongside `READ_SMS` so the app can query the system's `subId → slot` mapping; on devices where it is denied, broadcast slot indices and the persisted map remain as fallback
+
 ## 2.2.0 (versionCode 15)
 
 - **Baseline-independent fallback scanning**: the SMS fallback no longer relies on a single monotonic `_id` baseline that could get stuck past unprocessed messages. It scans the last 15 minutes of incoming SMS and deduplicates by a persisted set of processed `_id`s, so a missed broadcast can never cause permanent loss of future messages

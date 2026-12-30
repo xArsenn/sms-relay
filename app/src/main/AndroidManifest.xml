@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <!-- 兜底采集：广播被 ROM 拦截时读取短信库，需运行时单独授予 -->
     <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- 通过 SubscriptionManager 查询 subId 对应的真实物理卡槽，避免卡 1 / 卡 2 认反 -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />

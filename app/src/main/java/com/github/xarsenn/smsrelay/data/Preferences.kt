@@ -1,13 +1,18 @@
 package com.github.xarsenn.smsrelay.data
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
+import android.telephony.SubscriptionManager
+import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 
 class Preferences(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("sms_relay_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("sms_relay_prefs", Context.MODE_PRIVATE)
 
     init {
         // v2.1.3：把旧版「元数据在前」的默认模板升级为「短信正文在前」。
@@ -274,33 +279,36 @@ class Preferences(context: Context) {
         return true
     }
 
-    /** 从旧版 known_subs_json 一次性迁移已有映射，避免升级后首次扫描把卡 1 / 卡 2 对调 */
-    private fun migrateLegacyKnownSubs() {
-        val arr = runCatching { JSONArray(prefs.getString("known_subs_json", "[]") ?: "[]") }
-            .getOrDefault(JSONArray())
-        val known = (0 until arr.length()).map { arr.optInt(it) }
-            .filter { it >= 0 }.distinct().sorted()
-        val map = known.take(2).mapIndexed { index, subId -> subId to index }.toMap()
-        if (map.isNotEmpty()) writeSubSlotMap(map)
+    /**
+     * 向系统查询 subId 对应的真实物理槽位。
+     * 这是卡槽识别的权威来源：subId 数值大小与物理卡槽没有必然关系，
+     * 旧版按 subId 排序猜槽位会把卡 1 / 卡 2 对调，且 MIUI 拦掉广播后无法自我纠正。
+     */
+    fun systemSlotFor(subId: Int): Int {
+        if (subId < 0) return -1
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_PHONE_STATE)
+            != PackageManager.PERMISSION_GRANTED
+        ) return -1
+        val slot = runCatching {
+            val sm = appContext.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+            sm?.activeSubscriptionInfoList
+                ?.firstOrNull { it.subscriptionId == subId }
+                ?.simSlotIndex
+                ?: -1
+        }.getOrDefault(-1)
+        return if (slot in 0..1) slot else -1
     }
 
-    private fun readSubSlotMap(): Map<Int, Int> {
-        var raw = prefs.getString("sub_slot_map_json", "{}") ?: "{}"
-        if (raw == "{}") {
-            migrateLegacyKnownSubs()
-            raw = prefs.getString("sub_slot_map_json", "{}") ?: "{}"
+    private fun readSubSlotMap(): Map<Int, Int> = runCatching {
+        val o = JSONObject(prefs.getString("sub_slot_map_json", "{}") ?: "{}")
+        val keys = o.keys()
+        val result = mutableMapOf<Int, Int>()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            result[key.toIntOrNull() ?: continue] = o.optInt(key, -1)
         }
-        return runCatching {
-            val o = JSONObject(raw)
-            val keys = o.keys()
-            val result = mutableMapOf<Int, Int>()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                result[key.toIntOrNull() ?: continue] = o.optInt(key, -1)
-            }
-            result.filterValues { it in 0..1 }
-        }.getOrDefault(emptyMap())
-    }
+        result.filterValues { it in 0..1 }
+    }.getOrDefault(emptyMap())
 
     private fun writeSubSlotMap(map: Map<Int, Int>) {
         val o = JSONObject()
@@ -309,17 +317,19 @@ class Preferences(context: Context) {
     }
 
     /** 广播带到真实槽位时校准持久化映射，避免换卡 / subId 重注册后错位 */
-    fun calibrateSubSlot(subId: Int, slotIndex: Int) {
-        if (subId < 0 || slotIndex !in 0..1) return
+    fun calibrateSubSlot(subId: Int, slotIndex: Int = -1) {
+        val realSlot = if (slotIndex in 0..1) slotIndex else systemSlotFor(subId)
+        if (subId < 0 || realSlot !in 0..1) return
         val current = readSubSlotMap()
-        val (updated, _) = SimSlotMapper.resolve(current, subId, slotIndex)
+        val (updated, _) = SimSlotMapper.resolve(current, subId, realSlot)
         if (updated != current) writeSubSlotMap(updated)
     }
 
-    /** 使用持久化的 subId↔槽位映射生成「卡 1 Annie」/「卡 2 JJ」，不再依赖排序猜槽 */
+    /** 优先用系统真实槽位，其次用广播槽位，最后才用持久化映射生成「卡 1 Annie」/「卡 2 JJ」 */
     fun simLabelFor(subId: Int, slotIndex: Int = -1): String {
         val current = readSubSlotMap()
-        val (updated, slot) = SimSlotMapper.resolve(current, subId, slotIndex)
+        val realSlot = if (slotIndex in 0..1) slotIndex else systemSlotFor(subId)
+        val (updated, slot) = SimSlotMapper.resolve(current, subId, realSlot)
         if (updated != current) writeSubSlotMap(updated)
         if (slot < 0) return ""
         val name = when (slot) {

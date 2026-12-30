@@ -233,4 +233,18 @@ class ForwardingLogicTest {
         assertEquals(-1, SimSlotMapper.resolve(full, 9).second)
         assertEquals(-1, SimSlotMapper.resolve(emptyMap(), -1).second)
     }
+
+    @Test
+    fun realSlotAlwaysOverridesLegacySortedGuess() {
+        // 现场：slot0 = subId 3（卡 1 Annie），slot1 = subId 1（卡 2 JJ）
+        // 旧版按 subId 排序把 1→卡1、3→卡2 存进了错误映射，必须能被真实槽位一次性纠正
+        val legacyWrong = mapOf(1 to 0, 3 to 1)
+        val corrected = SimSlotMapper.resolve(legacyWrong, 1, 1)
+        assertEquals(1, corrected.second)
+        assertEquals(mapOf(1 to 1), corrected.first)
+        val calibratedBoth = SimSlotMapper.resolve(corrected.first, 3, 0)
+        assertEquals(0, calibratedBoth.second)
+        assertEquals(mapOf(1 to 1, 3 to 0), calibratedBoth.first)
+        assertEquals(1, SimSlotMapper.resolve(calibratedBoth.first, 1, 1).second)
+    }
 }
