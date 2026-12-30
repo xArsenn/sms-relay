@@ -4,9 +4,9 @@ Thanks for helping improve SmsRelay. Bug reports, translations, documentation an
 
 ## Development setup
 
-- Android Studio Ladybug or newer
-- **JDK 17** (Android Studio 2026 ships JBR 25, which Kotlin 1.9.24 cannot parse; set Gradle JDK to 17 in Studio settings)
-- Android SDK 35 + build-tools 35.0.0
+- Android Studio with AGP 9.5 support (Android Studio 2026 or newer)
+- **JDK 17** (set Gradle JDK to 17 in Studio settings; AGP 9.5 defaults to JDK 17)
+- Android SDK Platform 37.1 (`platforms;android-37.1`) + build-tools 36.0.0; Gradle 9.9.4 (wrapper)
 
 ```bash
 ./gradlew testDebugUnitTest assembleDebug

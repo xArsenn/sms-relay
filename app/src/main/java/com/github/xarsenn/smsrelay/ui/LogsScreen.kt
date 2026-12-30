@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
 import com.github.xarsenn.smsrelay.data.LogEntity
 import java.text.SimpleDateFormat
@@ -40,6 +41,8 @@ fun LogsScreen(
     onResend: (LogEntity) -> Unit,
     onExportCsv: (String) -> Unit
 ) {
+    // Compose 可观察 locale：切换系统语言时时间格式会随之刷新
+    val locale = LocalLocale.current.platformLocale
     var confirmClear by remember { mutableStateOf(false) }
     var filter by remember { mutableIntStateOf(0) } // 0 全部 / 1 成功 / 2 失败
     var query by remember { mutableStateOf("") }
@@ -109,7 +112,7 @@ fun LogsScreen(
                             )
                             Spacer(Modifier.weight(1f))
                             Text(
-                                SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp)),
+                                SimpleDateFormat("MM-dd HH:mm:ss", locale).format(Date(log.timestamp)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

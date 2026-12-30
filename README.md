@@ -44,14 +44,14 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 
 **消息模板**
 - 默认模板**短信正文在前**，元信息在后：`{body}` + 分隔线 + 发件人 / 时间 / 设备 / SIM；升级时自动迁移未自定义的旧默认模板，设置页可一键恢复默认
-- 全局模板与通道独立模板，支持变量 `{sender}` `{body}` `{time}` `{device}` `{sim}`
-- 自定义 Webhook 请求体支持 `{content}` `{sender}` `{body}` `{timestamp}` `{device}` `{sim}`
+- 全局模板与通道独立模板，支持变量 `{sender}` `{body}` `{time}` `{device}` `{sim}` `{code}`（自动提取验证码）
+- 自定义 Webhook 请求体支持 `{content}` `{sender}` `{body}` `{timestamp}` `{device}` `{sim}` `{code}`
 
 ## 快速开始
 
 1. 包名已改为 `com.github.xarsenn.smsrelay`；**若已安装 1.x 版本，需先卸载旧版再安装新版**（Android 不允许跨包名覆盖升级）
-2. 用 **Android Studio Ladybug 或更新版本**打开本目录（需 **JDK 17** + Android SDK 35），首次同步会自动下载 Gradle 8.7
-   - 注意：Android Studio 2026 自带 JBR 25，而本项目使用 Kotlin 1.9.24，不兼容 Java 25。请在 **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK** 中选择或下载 **JDK 17**，再同步工程
+2. 用支持 AGP 9.5 的 **Android Studio** 打开本目录（需 **JDK 17** + Android SDK Platform 37.1 + build-tools 36.0.0），首次同步会自动下载 Gradle 9.9.4
+   - 注意：请在 **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK** 中选择 **JDK 17**（AGP 9.5 的默认 JDK），再同步工程
 3. 手机开启「开发者选项 → USB 调试」，连接后点击 Run 安装到手机；也可直接下载 GitHub Actions / Releases 提供的 APK
 4. 打开 App 会进入四步向导；也可在设置页使用「运行状态自检」逐项检查。授予「接收短信」与「通知」权限；在「设置」页申请忽略电池优化，并在系统设置中允许后台运行/自启动；Android 12+ 如提示"闹钟权限"，请允许以保证免打扰后准时补发
 5. 到「通道」页添加至少一个目标，点「发送测试」验证
@@ -134,7 +134,7 @@ app/src/main/java/com/github/xarsenn/smsrelay/
 app/src/test/java/               # JUnit 单元测试（脱敏、验证码、免打扰、规则、模板、Room 迁移）
 ```
 
-技术栈：Kotlin 1.9 + Jetpack Compose (Material 3) + Room 2.6 + WorkManager 2.9 + OkHttp 4.12，`compileSdk 35` / `minSdk 26`，无后端、无第三方中转。
+技术栈：Kotlin 2.5（AGP 9.5 内置）+ Jetpack Compose (Material 3) + Room 2.8 + WorkManager 2.12 + OkHttp 4.12，`compileSdk 37.1` / `minSdk 26`，无后端、无第三方中转。
 
 ## 测试与构建
 

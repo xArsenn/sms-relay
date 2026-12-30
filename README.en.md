@@ -44,15 +44,15 @@ Automatically forward incoming Android SMS and device events to **email, WeCom g
 
 **Message format**
 - Default template puts the SMS body first and metadata (sender / time / device / SIM) after a separator
-- Global and per-channel templates with `{sender}` `{body}` `{time}` `{device}` `{sim}`; one-tap reset to default
+- Global and per-channel templates with `{sender}` `{body}` `{time}` `{device}` `{sim}` `{code}` (extracted verification code); one-tap reset to default
 
 **Templates**
 - Global and per-channel templates with `{sender}` `{body}` `{time}` `{device}` `{sim}`
-- Custom Webhook body supports `{content}` `{sender}` `{body}` `{timestamp}` `{device}` `{sim}`
+- Custom Webhook body supports `{content}` `{sender}` `{body}` `{timestamp}` `{device}` `{sim}` `{code}`
 
 ## Getting started
 
-1. Build with **JDK 17** + Android SDK 35 (Android Studio 2026 ships JBR 25, incompatible with Kotlin 1.9.24 — select JDK 17 in Gradle JDK settings), or download a signed release APK from GitHub Releases.
+1. Build with **JDK 17** + Android SDK Platform 37.1 + build-tools 36.0.0 (Gradle 9.9.4 wrapper, AGP 9.5.3, built-in Kotlin 2.5.0; select JDK 17 in Gradle JDK settings), or download a signed release APK from GitHub Releases.
 2. On first launch, follow the four-step wizard: grant permissions → add a channel → send a test → bind the default rule.
 3. Check the **Settings → Run status diagnostics** card if forwarding does not work; it points directly to the missing system permission.
 
