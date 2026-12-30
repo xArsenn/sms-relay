@@ -18,6 +18,8 @@ object PendingScheduler {
     const val REASON_NETWORK = 3
     const val REASON_BOOT = 4
     const val REASON_DRAIN = 5
+    /** 定时扫描短信库，防止 MIUI 丢广播且 ContentObserver 未触发时漏收新短信 */
+    const val REASON_SCAN = 6
 
     fun scheduleAfter(context: Context, delayMillis: Long, reason: Int = REASON_RETRY) {
         val delay = delayMillis.coerceIn(1_000L, TimeUnit.HOURS.toMillis(12))
@@ -43,7 +45,7 @@ object PendingScheduler {
 
     fun cancelAll(context: Context) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
-        for (reason in REASON_ENQUEUE..REASON_DRAIN) {
+        for (reason in REASON_ENQUEUE..REASON_SCAN) {
             am.cancel(pendingIntent(context, reason))
         }
     }

@@ -9,6 +9,7 @@ import com.github.xarsenn.smsrelay.data.RuleSchedule
 import com.github.xarsenn.smsrelay.forwarder.ForwardPayload
 import com.github.xarsenn.smsrelay.forwarder.VerificationCodeMasker
 import com.github.xarsenn.smsrelay.worker.PendingQueueDrainer
+import com.github.xarsenn.smsrelay.worker.SmsScanPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -196,5 +197,18 @@ class ForwardingLogicTest {
         assertTrue(PendingQueueDrainer.backoffMillis(2) < PendingQueueDrainer.backoffMillis(3))
         assertEquals(600_000L, PendingQueueDrainer.backoffMillis(4)) // 退避上限
         assertEquals(30_000L, PendingQueueDrainer.backoffMillis(1))
+    }
+
+    @Test
+    fun smsScanPolicyAcceptsFreshSmsAndNeverAdvancesBaselineOnSkipped() {
+        val now = timeAt(16, 12)
+        // 刚收到的新短信与服务重启时间无关，必须可处理
+        assertTrue(SmsScanPolicy.shouldProcess("10688341112366", "验证码 875130", now - 2_000L, now))
+        assertFalse(SmsScanPolicy.shouldProcess("10688341112366", "验证码 875130", now - 11 * 60_000L, now))
+        assertFalse(SmsScanPolicy.shouldProcess("", "验证码 875130", now, now))
+        assertFalse(SmsScanPolicy.shouldProcess("10688341112366", "验证码 875130", now + 120_000L, now))
+        // 基线只由真正处理过的 _id 推进，跳过的不计入
+        assertEquals(1503L, SmsScanPolicy.advanceBaseline(1503L, emptyList()))
+        assertEquals(1504L, SmsScanPolicy.advanceBaseline(1503L, listOf(1504L)))
     }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.8 (versionCode 14)
+
+- **SMS fallback reliability**: the observed `_id` baseline is now committed only after a message has been evaluated and enqueued, so a freshly arrived SMS can never be permanently marked as "already seen" when filtered
+- **No service-start-time dependency**: fallback capture no longer ignores SMS based on the observer service's `startedAt`; only the SMS's own 10-minute freshness window and existing dedup guards apply, so restarting the app cannot swallow new messages
+- **Periodic scan safety net**: a 30-second alarm scans the SMS provider and drains the queue even if a ROM drops both `SMS_RECEIVED` broadcasts and `ContentObserver` notifications
+
 ## 2.1.7 (versionCode 13)
 
 - **Per-target deduplication**: dedup key now includes the target channel ID. When both SIMs receive the same SMS (e.g. a verification code), channels already forwarded are skipped while channels not yet sent (such as the email on SIM 2) still deliver — no duplicate group messages and no false "duplicate" failures

@@ -45,7 +45,7 @@ class PendingQueueDrainer(context: Context) {
         }
         val items = runCatching { db.pendingDao().getDue(now) }.getOrDefault(emptyList())
         if (items.isEmpty()) {
-            PendingScheduler.cancelAll(appContext)
+            PendingScheduler.scheduleAfter(appContext, SCAN_INTERVAL_MS, PendingScheduler.REASON_SCAN)
             cleanupLogs()
             cleanupQueue()
             return false
@@ -105,7 +105,7 @@ class PendingQueueDrainer(context: Context) {
         if (runCatching { db.pendingDao().count() }.getOrDefault(0) > 0) {
             PendingScheduler.scheduleAfter(appContext, 3_000L, PendingScheduler.REASON_DRAIN)
         } else {
-            PendingScheduler.cancelAll(appContext)
+            PendingScheduler.scheduleAfter(appContext, SCAN_INTERVAL_MS, PendingScheduler.REASON_SCAN)
         }
         cleanupLogs()
         cleanupQueue()
@@ -190,6 +190,8 @@ class PendingQueueDrainer(context: Context) {
         const val MAX_RETRIES = Preferences.DEFAULT_MAX_RETRIES
         const val MAX_PENDING = 500
         const val MAX_PENDING_AGE_MS = 7 * 86_400_000L
+        /** 定时扫描短信库的间隔，兜底 MIUI 丢广播 / ContentObserver 不触发 */
+        const val SCAN_INTERVAL_MS = 30_000L
 
         fun backoffMillis(retryCount: Int): Long = when (retryCount) {
             1 -> 30_000L
