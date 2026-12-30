@@ -58,6 +58,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.xarsenn.smsrelay.data.AppUpdater
 import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.data.StatusAction
+import com.github.xarsenn.smsrelay.data.StatusDiagnostics
+import com.github.xarsenn.smsrelay.forwarder.NotificationHelper
 import com.github.xarsenn.smsrelay.ui.I18n
 import com.github.xarsenn.smsrelay.ui.LogsScreen
 import com.github.xarsenn.smsrelay.ui.RulesScreen
@@ -66,6 +68,7 @@ import com.github.xarsenn.smsrelay.ui.SmsRelayTheme
 import com.github.xarsenn.smsrelay.ui.TargetsScreen
 import com.github.xarsenn.smsrelay.ui.MainViewModel
 import com.github.xarsenn.smsrelay.ui.tr
+import com.github.xarsenn.smsrelay.worker.SmsObserverService
 import kotlinx.coroutines.launch
 
 private data class TabItem(val label: String, val icon: ImageVector)
@@ -160,10 +163,12 @@ class MainActivity : FragmentActivity() {
         action: StatusAction,
         requestSms: () -> Unit,
         requestCallLog: () -> Unit,
-        requestNotifications: () -> Unit
+        requestNotifications: () -> Unit,
+        requestReadSms: () -> Unit
     ) {
         when (action) {
             StatusAction.SMS_PERMISSION -> requestSms()
+            StatusAction.READ_SMS_PERMISSION -> requestReadSms()
             StatusAction.CALL_LOG_PERMISSION -> requestCallLog()
             StatusAction.BATTERY_OPTIMIZATION -> requestBatteryOptimization()
             StatusAction.NOTIFICATION_PERMISSION -> requestNotifications()
@@ -284,6 +289,18 @@ class MainActivity : FragmentActivity() {
             val requestNotifications = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
             ) { }
+            val requestReadSms = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    SmsObserverService.start(this@MainActivity)
+                    toast(tr("已授予读取短信权限，兜底监听已启动",
+                        "READ_SMS granted; fallback watcher started"))
+                } else {
+                    toast(tr("未授予读取短信权限，兜底监听不会启动",
+                        "READ_SMS denied; fallback watcher cannot start"))
+                }
+            }
 
             LaunchedEffect(Unit) {
                 runCatching {
@@ -298,6 +315,22 @@ class MainActivity : FragmentActivity() {
                         != PackageManager.PERMISSION_GRANTED
                     ) {
                         requestCallLog.launch(Manifest.permission.READ_CALL_LOG)
+                    }
+                    if (vm.preferences.observerFallbackEnabled &&
+                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_SMS)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestReadSms.launch(Manifest.permission.READ_SMS)
+                    } else {
+                        SmsObserverService.start(this@MainActivity)
+                    }
+                    // ROM 重置 MIUI 特殊权限后主动提醒，避免静默漏转
+                    if (!StatusDiagnostics.miuiNotificationSmsAllowed(this@MainActivity) ||
+                        !StatusDiagnostics.miuiAutoStartAllowed(this@MainActivity)
+                    ) {
+                        NotificationHelper.notifyPermissionReset(this@MainActivity)
+                    } else {
+                        NotificationHelper.cancelPermissionReset(this@MainActivity)
                     }
                 }
             }
@@ -450,6 +483,9 @@ class MainActivity : FragmentActivity() {
                                                 },
                                                 requestNotifications = {
                                                     requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                },
+                                                requestReadSms = {
+                                                    requestReadSms.launch(Manifest.permission.READ_SMS)
                                                 }
                                             )
                                         },
@@ -471,7 +507,19 @@ class MainActivity : FragmentActivity() {
                                         updateMessage = updateMessage,
                                         updateReady = updateReady,
                                         onCheckUpdate = checkForUpdate,
-                                        onInstallUpdate = ::installUpdateApk
+                                        onInstallUpdate = ::installUpdateApk,
+                                        onToggleObserverFallback = { enabled ->
+                                            if (!enabled) {
+                                                SmsObserverService.stop(this@MainActivity)
+                                            } else if (ContextCompat.checkSelfPermission(
+                                                    this@MainActivity, Manifest.permission.READ_SMS
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                            ) {
+                                                SmsObserverService.start(this@MainActivity)
+                                            } else {
+                                                requestReadSms.launch(Manifest.permission.READ_SMS)
+                                            }
+                                        }
                                     )
                                 }
                             }

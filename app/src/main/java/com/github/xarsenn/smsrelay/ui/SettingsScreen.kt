@@ -49,12 +49,14 @@ fun SettingsScreen(
     updateMessage: String = "",
     updateReady: Boolean = false,
     onCheckUpdate: () -> Unit = {},
-    onInstallUpdate: () -> Unit = {}
+    onInstallUpdate: () -> Unit = {},
+    onToggleObserverFallback: (Boolean) -> Unit = {}
 ) {
     var master by remember { mutableStateOf(preferences.masterEnabled) }
     var includeBody by remember { mutableStateOf(preferences.includeBody) }
     var wifiOnly by remember { mutableStateOf(preferences.wifiOnly) }
     var allowCleartext by remember { mutableStateOf(preferences.allowCleartext) }
+    var observerFallback by remember { mutableStateOf(preferences.observerFallbackEnabled) }
     var deviceLabel by remember { mutableStateOf(preferences.deviceLabel) }
     var notifyOnFailure by remember { mutableStateOf(preferences.notifyOnFailure) }
     var quietEnabled by remember { mutableStateOf(preferences.quietEnabled) }
@@ -501,6 +503,30 @@ fun SettingsScreen(
                 Button(onClick = onRequestBatteryOptimization) {
                     Text(tr("申请忽略电池优化", "Ignore battery optimization"))
                 }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(tr("广播兜底采集", "Broadcast fallback"), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                SwitchRow(
+                    tr("短信内容观察者兜底", "SMS content observer fallback"),
+                    tr("系统拦截短信广播时从短信库补采；需「读取短信」权限与一条可隐藏的静默常驻通知",
+                        "Captures SMS from the provider when broadcasts are blocked; needs READ_SMS and one silent, hideable notification"),
+                    observerFallback
+                ) { checked ->
+                    observerFallback = checked
+                    preferences.observerFallbackEnabled = checked
+                    onToggleObserverFallback(checked)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    tr("关闭后仅依赖系统短信广播；国产 ROM 重置「通知类短信」或「自启动」权限时可能漏转。",
+                        "When off, forwarding relies on broadcasts only; ROM permission resets may cause missed messages."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

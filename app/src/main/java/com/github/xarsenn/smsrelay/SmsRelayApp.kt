@@ -8,11 +8,13 @@ import android.content.IntentFilter
 import android.database.ContentObserver
 import android.os.BatteryManager
 import android.util.Log
+import com.github.xarsenn.smsrelay.data.StatusDiagnostics
 import com.github.xarsenn.smsrelay.forwarder.NotificationHelper
 import com.github.xarsenn.smsrelay.worker.DeviceEventMonitor
 import com.github.xarsenn.smsrelay.worker.MissedCallWatcher
 import com.github.xarsenn.smsrelay.ui.I18n
 import com.github.xarsenn.smsrelay.worker.PendingScheduler
+import com.github.xarsenn.smsrelay.worker.SmsObserverService
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -62,6 +64,14 @@ class SmsRelayApp : Application() {
         runCatching { NotificationHelper.ensureChannel(this) }
         // 应用重启后检查待发队列，防止 WorkManager 调度丢失
         runCatching { PendingScheduler.scheduleAfter(this, 3_000L) }
+        // 进程被拉起时尽量恢复兜底监听；后台启动前台服务受限时由 start() 内部捕获
+        runCatching { SmsObserverService.start(this) }
+        runCatching {
+            if (!StatusDiagnostics.miuiNotificationSmsAllowed(this) ||
+                !StatusDiagnostics.miuiAutoStartAllowed(this)
+            ) NotificationHelper.notifyPermissionReset(this)
+            else NotificationHelper.cancelPermissionReset(this)
+        }
 
         // 进程存活期间监听电量变化，弥补系统 ACTION_BATTERY_LOW 在部分 Rom 上不触发的问题
         batteryReceiver = object : BroadcastReceiver() {

@@ -42,6 +42,16 @@ class Preferences(context: Context) {
         get() = prefs.getBoolean("allow_cleartext", true)
         set(value) = prefs.edit().putBoolean("allow_cleartext", value).apply()
 
+    /** 广播被 ROM 拦截时，用短信内容观察者 + 前台服务兜底采集（需 READ_SMS） */
+    var observerFallbackEnabled: Boolean
+        get() = prefs.getBoolean("observer_fallback", true)
+        set(value) = prefs.edit().putBoolean("observer_fallback", value).apply()
+
+    /** 内容观察者已处理的最大短信 _id；-1 表示首次启用需初始化基线 */
+    var lastObservedSmsId: Long
+        get() = prefs.getLong("last_observed_sms_id", -1L)
+        set(value) = prefs.edit().putLong("last_observed_sms_id", value).apply()
+
     var notifyOnFailure: Boolean
         get() = prefs.getBoolean("notify_on_failure", true)
         set(value) = prefs.edit().putBoolean("notify_on_failure", value).apply()
@@ -276,6 +286,7 @@ class Preferences(context: Context) {
         put("deviceLabel", deviceLabel)
         put("wifiOnly", wifiOnly)
         put("allowCleartext", allowCleartext)
+        put("observerFallbackEnabled", observerFallbackEnabled)
         put("notifyOnFailure", notifyOnFailure)
         put("quietEnabled", quietEnabled)
         put("quietStart", quietStart)
@@ -311,6 +322,7 @@ class Preferences(context: Context) {
         if (o.has("deviceLabel")) deviceLabel = o.optString("deviceLabel", deviceLabel)
         if (o.has("wifiOnly")) wifiOnly = o.optBoolean("wifiOnly", false)
         if (o.has("allowCleartext")) allowCleartext = o.optBoolean("allowCleartext", true)
+        if (o.has("observerFallbackEnabled")) observerFallbackEnabled = o.optBoolean("observerFallbackEnabled", true)
         if (o.has("notifyOnFailure")) notifyOnFailure = o.optBoolean("notifyOnFailure", true)
         if (o.has("quietEnabled")) quietEnabled = o.optBoolean("quietEnabled", false)
         if (o.has("quietStart")) quietStart = o.optString("quietStart", "23:00")

@@ -12,7 +12,7 @@ import com.github.xarsenn.smsrelay.ui.I18n
 
 enum class StatusAction {
     SMS_PERMISSION, NOTIFICATION_PERMISSION, CALL_LOG_PERMISSION, BATTERY_OPTIMIZATION, EXACT_ALARM,
-    MIUI_NOTIFICATION_SMS, MIUI_AUTO_START
+    MIUI_NOTIFICATION_SMS, MIUI_AUTO_START, READ_SMS_PERMISSION
 }
 
 data class StatusCheck(
@@ -100,6 +100,19 @@ object StatusDiagnostics {
             I18n.t("MIUI 自启动", "MIUI autostart"), miuiAutoStartOk, miuiAutoDetail,
             if (miuiAutoStartOk) null else StatusAction.MIUI_AUTO_START
         )
+
+        if (Preferences(context).observerFallbackEnabled) {
+            val readSmsOk = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
+                PackageManager.PERMISSION_GRANTED
+            checks += StatusCheck(
+                I18n.t("短信兜底采集", "SMS fallback capture"), readSmsOk,
+                if (readSmsOk) I18n.t("已授予读取短信，广播被拦截时仍可转发",
+                    "READ_SMS granted; forwarding survives blocked broadcasts")
+                else I18n.t("未授予读取短信权限，兜底监听不会启动",
+                    "READ_SMS not granted; the fallback watcher cannot start"),
+                if (readSmsOk) null else StatusAction.READ_SMS_PERMISSION
+            )
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val notifOk = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==

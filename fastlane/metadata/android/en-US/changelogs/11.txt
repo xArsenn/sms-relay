@@ -1,0 +1,5 @@
+- SMS fallback capture: a foreground service watches the SMS provider, so messages are still forwarded when the ROM drops SMS broadcasts
+- One-time READ_SMS permission with a diagnostics check and one-tap grant
+- Broadcast + observer dedup; no replay of historical messages
+- Silent, hideable foreground notification (no message content) and an alert when MIUI permissions are reset
+- Settings toggle to turn the fallback service off

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.provider.Telephony
 import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.worker.EventEnqueuer
+import com.github.xarsenn.smsrelay.worker.SmsIngestGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,6 +24,9 @@ class SmsReceiver : BroadcastReceiver() {
         val subId = intent.getIntExtra("subscription", -1)
         val slotIndex = intent.getIntExtra("android.telephony.extra.SLOT_INDEX", -1)
             .takeIf { it >= 0 } ?: intent.getIntExtra("slot", -1)
+
+        // 与短信内容观察者共享进程内去重，避免广播与兜底同时触发造成重复投递
+        if (!SmsIngestGuard.isNew(SmsIngestGuard.keyOf(sender, body, timestamp))) return
 
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
