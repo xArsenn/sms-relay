@@ -274,16 +274,33 @@ class Preferences(context: Context) {
         return true
     }
 
-    private fun readSubSlotMap(): Map<Int, Int> = runCatching {
-        val o = JSONObject(prefs.getString("sub_slot_map_json", "{}") ?: "{}")
-        val keys = o.keys()
-        val result = mutableMapOf<Int, Int>()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            result[key.toIntOrNull() ?: continue] = o.optInt(key, -1)
+    /** 从旧版 known_subs_json 一次性迁移已有映射，避免升级后首次扫描把卡 1 / 卡 2 对调 */
+    private fun migrateLegacyKnownSubs() {
+        val arr = runCatching { JSONArray(prefs.getString("known_subs_json", "[]") ?: "[]") }
+            .getOrDefault(JSONArray())
+        val known = (0 until arr.length()).map { arr.optInt(it) }
+            .filter { it >= 0 }.distinct().sorted()
+        val map = known.take(2).mapIndexed { index, subId -> subId to index }.toMap()
+        if (map.isNotEmpty()) writeSubSlotMap(map)
+    }
+
+    private fun readSubSlotMap(): Map<Int, Int> {
+        var raw = prefs.getString("sub_slot_map_json", "{}") ?: "{}"
+        if (raw == "{}") {
+            migrateLegacyKnownSubs()
+            raw = prefs.getString("sub_slot_map_json", "{}") ?: "{}"
         }
-        result.filterValues { it in 0..1 }
-    }.getOrDefault(emptyMap())
+        return runCatching {
+            val o = JSONObject(raw)
+            val keys = o.keys()
+            val result = mutableMapOf<Int, Int>()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                result[key.toIntOrNull() ?: continue] = o.optInt(key, -1)
+            }
+            result.filterValues { it in 0..1 }
+        }.getOrDefault(emptyMap())
+    }
 
     private fun writeSubSlotMap(map: Map<Int, Int>) {
         val o = JSONObject()
