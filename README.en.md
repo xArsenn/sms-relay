@@ -14,7 +14,8 @@ Automatically forward incoming Android SMS and device events to **email, WeCom g
 - Immediate exact-alarm fallback on every enqueue; separate alarms per reason so retries, quiet hours and network recovery never cancel each other
 - Every dropped message (master switch, blacklist, no rule, dedup, rate limit) is written to the log with its reason
 - Exact alarm rescheduling after quiet hours, plus boot / timezone recovery
-- Automatic exponential backoff (up to 3 attempts) for transient failures, retrying only failed targets
+- Automatic exponential backoff for transient failures with a configurable retry count (0–10, default 3), retrying only failed targets
+- Same-sender merge window: messages from one sender inside the window are forwarded as a single message (0–600 s, off by default)
 - Failure notifications with a one-tap "Resend" action; log search, status counts, CSV export and manual resend
 - Sliding-window deduplication, hourly cap, log auto-expiry
 - Missed call forwarding, low battery alert (threshold + cooldown), boot notification
@@ -44,10 +45,7 @@ Automatically forward incoming Android SMS and device events to **email, WeCom g
 
 **Message format**
 - Default template puts the SMS body first and metadata (sender / time / device / SIM) after a separator
-- Global and per-channel templates with `{sender}` `{body}` `{time}` `{device}` `{sim}` `{code}` (extracted verification code); one-tap reset to default
-
-**Templates**
-- Global and per-channel templates with `{sender}` `{body}` `{time}` `{device}` `{sim}`
+- Global and per-channel templates with `{sender}` `{body}` `{time}` `{device}` `{sim}` `{code}` (extracted verification code; empty when none is found); one-tap reset to default
 - Custom Webhook body supports `{content}` `{sender}` `{body}` `{timestamp}` `{device}` `{sim}` `{code}`
 
 ## Getting started

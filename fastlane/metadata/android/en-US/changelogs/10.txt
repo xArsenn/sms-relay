@@ -1,0 +1,5 @@
+- New {code} template variable: automatically extracts the verification code (templates and Webhook payloads)
+- Same-sender merge window: merge several SMS from one sender into a single forward (0-600 s, off by default)
+- Configurable retry count for temporary failures (0-10, default 3)
+- Complete English copy for diagnostics, notifications and forwarding errors
+- Toolchain upgraded: AGP 9.5.3, Kotlin 2.5, Gradle 9.9.4, compileSdk 37.1

@@ -9,7 +9,8 @@ SmsRelay automatically forwards incoming Android SMS and device events to the de
 Highlights:
 - Rule engine: regex or substring matching, AND / OR logic, exclude pattern, sender/body/SIM conditions, per-rule time window and weekdays, priority and stop-on-match
 - Device events: missed calls, low battery alerts and boot notifications
-- Reliability: Room-backed pending queue as the single source of truth, immediate exact-alarm fallback, quiet hours, exponential backoff and boot recovery
+- Reliability: Room-backed pending queue as the single source of truth, immediate exact-alarm fallback, quiet hours, configurable backoff and boot recovery
+- Templates with `{sender}` `{body}` `{time}` `{device}` `{sim}` `{code}` (auto-extracted verification code), plus a same-sender merge window
 - Privacy: optional verification-code masking, custom redaction regex, hidden body, no-body-in-logs, optional biometric app lock
 - Security: passwords and bot secrets encrypted with Android Keystore (AES-256-GCM); in-app updates verify the release SHA-256 digest and APK signing certificate; exported backups redact secrets
 - Diagnostics: one-tap status check for permissions, MIUI app ops, battery optimization, exact alarms and queue health

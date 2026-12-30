@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.1.4 (versionCode 10)
+
+**New features**
+
+- `{code}` template variable: extracts the verification code from the SMS body (supports "code is 123456", "123456 is your code", "verification code: 123456" and Chinese 验证码 / 校验码 / 动态码 / 确认码 / 安全码 phrasing). Works in the global template, per-channel template, and Custom Webhook GET query / POST JSON body; empty string when no code is found
+- **Same-sender merge window**: when enabled, multiple SMS from the same sender inside the window are forwarded as one message (oldest first, timestamp of the latest), avoiding bot spam. Configurable 0–600 s, 0 = off (default off); non-consecutive messages from the same sender still merge
+- **Configurable retries**: temporary-failure retry count is now a setting (0–10, default 3); 0 means fail immediately without retry
+
+**Full English copy**
+
+- All UI, status diagnostics, notifications, setup wizard, log labels and forwarding error messages now follow the in-app language switch (previously several data-layer and diagnostic strings were Chinese-only)
+- Push notification titles (ntfy / PushPlus / Bark), SMTP subject default and SMTP error hints are localised
+- Type / mode / logic label maps have English variants
+
+**Toolchain**
+
+- Android Gradle Plugin 8.5.2 → **9.5.3** (built-in Kotlin), Kotlin **2.5.0** via the Compose compiler plugin, KSP **2.3.16**, Gradle **9.9.4**
+- `compileSdk` **37.1** (`compileSdkMinor = 1`), `targetSdk` 37, build-tools 36.0.0, minSdk stays 26
+- Compose BOM 2024.06.00 → **2026.12.00**; core-ktx 1.20.0, lifecycle 2.11.1, activity-compose 1.13.1, fragment 1.9.2, Room 2.8.5, WorkManager 2.12.0, coroutines 1.10.2
+- CI workflows install SDK platform 37.1 + build-tools 36.0.0; logs screen uses Compose `LocalLocale` for date formatting
+
+**Quality**
+
+- 38 JVM unit tests pass (6 new v2.1.4 tests for code extraction, merging, payload rendering)
+- Lint: 0 errors
+
 ## 2.1.3 (versionCode 9)
 
 **Reliability — fixes the "sometimes SMS are not forwarded" issue**
