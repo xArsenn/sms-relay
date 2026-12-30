@@ -114,19 +114,6 @@ class ForwardDispatcher(context: Context) {
         }
 
         if (prefs.isQuietNow(now)) return DispatchOutcome.DeferredQuiet
-        if (!isRetry) {
-            if (prefs.isDuplicate(sender, body, now)) {
-                logSkipped(I18n.t("命中去重窗口（${prefs.dedupSeconds} 秒内重复短信）",
-                    "Duplicate within ${prefs.dedupSeconds}s dedup window"), sender, body, timestamp, simLabel)
-                return DispatchOutcome.Done
-            }
-            if (!prefs.checkHourlyLimit(now)) {
-                logSkipped(I18n.t("达到每小时转发上限（${prefs.hourlyLimit} 条）",
-                    "Hourly forwarding limit reached (${prefs.hourlyLimit})"), sender, body, timestamp, simLabel)
-                return DispatchOutcome.Done
-            }
-            prefs.recordDedup(sender, body, now)
-        }
 
         val safeBody = VerificationCodeMasker.apply(
             body,
@@ -148,8 +135,22 @@ class ForwardDispatcher(context: Context) {
             code = VerificationCodeExtractor.extract(safeBody)
         )
         val retryableFailures = mutableListOf<Pair<Long, String>>()
+        var attempted = 0
+        var dedupSkipped = 0
         for (id in targetIds) {
             val target = targets[id] ?: continue
+            // 去重按「发件人+正文+目标通道」计算：双卡收到同一短信时已发过的通道不重复发，未发过的通道照常发
+            if (!isRetry && prefs.isDuplicate(sender, body, now, id)) {
+                dedupSkipped++
+                continue
+            }
+            if (!isRetry && !prefs.checkHourlyLimit(now)) {
+                logSkipped(I18n.t("达到每小时转发上限（${prefs.hourlyLimit} 条）",
+                    "Hourly forwarding limit reached (${prefs.hourlyLimit})"), sender, body, timestamp, simLabel)
+                return DispatchOutcome.Done
+            }
+            if (!isRetry) prefs.recordDedup(sender, body, now, id)
+            attempted++
             val outcome = sendTo(
                 target = target,
                 payload = payload.copy(template = target.template.ifBlank { prefs.messageTemplate }),
@@ -162,6 +163,11 @@ class ForwardDispatcher(context: Context) {
             if (outcome.retryable && outcome.error != null) {
                 retryableFailures += id to outcome.error
             }
+        }
+        if (attempted == 0 && dedupSkipped > 0) {
+            logSkipped(I18n.t("命中去重窗口（${prefs.dedupSeconds} 秒内已转发到相同通道）",
+                "Duplicate within ${prefs.dedupSeconds}s dedup window for all target channels"),
+                sender, body, timestamp, simLabel)
         }
         return if (retryableFailures.isNotEmpty()) {
             DispatchOutcome.RetryableFailure(
@@ -190,6 +196,34 @@ class ForwardDispatcher(context: Context) {
     /** 从历史日志手动重发，不改变原失败记录 */
     suspend fun resend(log: LogEntity): String? {
         if (log.body.isBlank()) return I18n.t("该日志未保存正文，无法重发", "This log has no saved body; cannot resend")
+
+        // 系统记录（未命中规则 / 去重 / 限流等）没有绑定通道，按当前规则重新匹配并派发
+        if (log.targetId == 0L || log.targetType == "SYSTEM") {
+            val rules = db.ruleDao().observeAll().first()
+            val targets = store.observeAll().first()
+            val usable = targets.filter { it.enabled }.associateBy { it.id }
+            val hasMatch = rules.any { rule ->
+                rule.enabled && rule.matches(log.sender, log.body, log.simLabel, log.smsTimestamp) &&
+                    rule.targetIds().any { usable.containsKey(it) }
+            }
+            if (!hasMatch) {
+                return I18n.t("当前没有匹配的启用规则或可用通道，无法重发",
+                    "No enabled rule or usable channel matches; cannot resend")
+            }
+            return when (val outcome = dispatch(
+                sender = log.sender,
+                body = log.body,
+                timestamp = log.smsTimestamp,
+                simLabel = log.simLabel,
+                isRetry = true
+            )) {
+                is DispatchOutcome.RetryableFailure -> outcome.error
+                is DispatchOutcome.DeferredQuiet -> I18n.t("当前处于免打扰时段，暂未发送",
+                    "Quiet hours active; not sent yet")
+                else -> null
+            }
+        }
+
         val target = store.getById(log.targetId) ?:
             return I18n.t("原通道已删除，无法重发", "Original channel was deleted; cannot resend")
         val payload = ForwardPayload(

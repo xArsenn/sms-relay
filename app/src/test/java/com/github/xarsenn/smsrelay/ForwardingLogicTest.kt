@@ -1,5 +1,6 @@
 package com.github.xarsenn.smsrelay
 
+import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.data.QuietHours
 import com.github.xarsenn.smsrelay.data.RuleEntity
 import com.github.xarsenn.smsrelay.data.RuleLogic
@@ -100,6 +101,27 @@ class ForwardingLogicTest {
         val simOnly = RuleEntity(name = "sim1", simPattern = "卡 1")
         assertTrue(simOnly.matches("任意", "任意", "卡 1"))
         assertFalse(simOnly.matches("任意", "任意", "卡 2"))
+    }
+
+    @Test
+    fun simCardConditionIgnoresWhitespace() {
+        val c1 = RuleEntity(name = "c1", simPattern = "卡1")
+        assertTrue(c1.matches("10688341112366", "验证码 605155", "卡 1 Annie"))
+        assertTrue(c1.matches("10688341112366", "验证码 605155", "卡1 Annie"))
+        assertFalse(c1.matches("10688341112366", "验证码 605155", "卡 2 JJ"))
+
+        val c2 = RuleEntity(name = "c2", simPattern = "卡2 JJ")
+        assertTrue(c2.matches("95555", "到账通知", "卡 2 JJ"))
+        assertFalse(c2.matches("95555", "到账通知", "卡 1 Annie"))
+    }
+
+    @Test
+    fun dedupKeyIsolatedPerTargetChannel() {
+        val keyWecom = Preferences.dedupKeyForTarget("10688341112366", "验证码 605155", 1L)
+        val keyEmail = Preferences.dedupKeyForTarget("10688341112366", "验证码 605155", 2L)
+        assertFalse(keyWecom == keyEmail)
+        assertEquals(keyWecom, Preferences.dedupKeyForTarget("10688341112366", "验证码 605155", 1L))
+        assertFalse(keyWecom == Preferences.dedupKeyForTarget("10688341112366", "验证码 605156", 1L))
     }
 
     @Test

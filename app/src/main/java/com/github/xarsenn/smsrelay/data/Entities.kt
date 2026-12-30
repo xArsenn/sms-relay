@@ -135,11 +135,13 @@ data class RuleEntity(
         if (excludePattern.isNotBlank() &&
             (matchField(excludePattern, body) || matchField(excludePattern, sender))
         ) return false
+        // 忽略空白差异：「卡1」「卡 1」「卡 1 Annie」都能匹配到实际 simLabel
+        val normalizedSimLabel = simLabel.filter { !it.isWhitespace() }
         val simOk = simPattern.isBlank() || simPattern
             .split(",", "，", ";", "；")
-            .map { it.trim() }
+            .map { it.filter { ch -> !ch.isWhitespace() } }
             .filter { it.isNotEmpty() }
-            .any { simLabel.contains(it, ignoreCase = true) }
+            .any { normalizedSimLabel.contains(it, ignoreCase = true) }
         if (!simOk) return false
         return RuleSchedule.isActive(now, timeStart, timeEnd, weekdays, timeZone)
     }

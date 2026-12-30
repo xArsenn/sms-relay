@@ -219,20 +219,20 @@ class Preferences(context: Context) {
     fun quietEndMillis(now: Long = System.currentTimeMillis()): Long =
         if (!quietEnabled) 0L else QuietHours.nextEndMillis(now, quietStart, quietEnd)
 
-    /** 只读判断是否重复，不消耗去重窗口或限流配额 */
-    fun isDuplicate(sender: String, body: String, now: Long): Boolean {
+    /** 只读判断是否重复，不消耗去重窗口或限流配额。按目标通道区分，避免双卡同收时误拦未发过的通道 */
+    fun isDuplicate(sender: String, body: String, now: Long, targetId: Long = 0L): Boolean {
         val windowMs = dedupSeconds.coerceAtLeast(1) * 1000L
-        val key = dedupKey(sender, body)
+        val key = dedupKey(sender, body, targetId)
         return readKeyTimePairs("dedup_recent_json")
             .filter { now - it.second < windowMs }
             .any { it.first == key }
     }
 
     /** 确认可以转发后写入去重窗口 */
-    fun recordDedup(sender: String, body: String, now: Long) {
+    fun recordDedup(sender: String, body: String, now: Long, targetId: Long = 0L) {
         val windowMs = dedupSeconds.coerceAtLeast(1) * 1000L
         val maxItems = dedupHistory.coerceAtLeast(1)
-        val key = dedupKey(sender, body)
+        val key = dedupKey(sender, body, targetId)
         val entries = readKeyTimePairs("dedup_recent_json")
             .filter { now - it.second < windowMs }
             .toMutableList()
@@ -367,15 +367,18 @@ class Preferences(context: Context) {
         prefs.edit().putString(key, arr.toString()).apply()
     }
 
-    private fun dedupKey(sender: String, body: String): String = hash("$sender|$body")
-
-    private fun hash(text: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }.take(32)
-    }
+    private fun dedupKey(sender: String, body: String, targetId: Long = 0L): String =
+        dedupKeyForTarget(sender, body, targetId)
 
     companion object {
         const val DEFAULT_MAX_RETRIES = 3
+
+        /** 去重键；按目标通道区分，保证双卡同收时未转发过的通道不会被误判为重复 */
+        fun dedupKeyForTarget(sender: String, body: String, targetId: Long = 0L): String {
+            val bytes = MessageDigest.getInstance("SHA-256")
+                .digest("$sender|$body|$targetId".toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }.take(32)
+        }
 
         /** 短信正文放第一位，发件人 / 时间 / 设备等信息放在后面，便于第一时间看到内容 */
         const val DEFAULT_TEMPLATE =

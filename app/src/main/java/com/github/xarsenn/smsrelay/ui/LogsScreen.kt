@@ -48,12 +48,13 @@ fun LogsScreen(
     var query by remember { mutableStateOf("") }
 
     val successCount = logs.count { it.success }
-    val failCount = logs.size - successCount
+    val skippedCount = logs.count { !it.success && it.targetType == "SYSTEM" }
+    val failCount = logs.size - successCount - skippedCount
     val keyword = query.trim()
     val visible = logs.filter { log ->
         val statusOk = when (filter) {
             1 -> log.success
-            2 -> !log.success
+            2 -> !log.success && log.targetType != "SYSTEM"
             else -> true
         }
         statusOk && (keyword.isBlank() ||
@@ -75,8 +76,8 @@ fun LogsScreen(
             TextButton(onClick = { confirmClear = true }) { Text(tr("清空", "Clear")) }
         }
         Text(
-            tr("共 ${logs.size} 条 · 成功 $successCount · 失败 $failCount",
-                "Total ${logs.size} · Success $successCount · Failed $failCount"),
+            tr("共 ${logs.size} 条 · 成功 $successCount · 失败 $failCount · 跳过 $skippedCount",
+                "Total ${logs.size} · Success $successCount · Failed $failCount · Skipped $skippedCount"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp)
@@ -104,10 +105,18 @@ fun LogsScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp)) {
                         Row {
+                            val skipped = !log.success && log.targetType == "SYSTEM"
                             Text(
-                                if (log.success) tr("成功", "Success") else tr("失败", "Failed"),
-                                color = if (log.success) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.error,
+                                when {
+                                    log.success -> tr("成功", "Success")
+                                    skipped -> tr("跳过", "Skipped")
+                                    else -> tr("失败", "Failed")
+                                },
+                                color = when {
+                                    log.success -> MaterialTheme.colorScheme.primary
+                                    skipped -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    else -> MaterialTheme.colorScheme.error
+                                },
                                 style = MaterialTheme.typography.labelLarge
                             )
                             Spacer(Modifier.weight(1f))

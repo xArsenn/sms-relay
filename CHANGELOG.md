@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.7 (versionCode 13)
+
+- **Per-target deduplication**: dedup key now includes the target channel ID. When both SIMs receive the same SMS (e.g. a verification code), channels already forwarded are skipped while channels not yet sent (such as the email on SIM 2) still deliver — no duplicate group messages and no false "duplicate" failures
+- **Resend for skipped logs**: system log entries (no rule matched / dedup / hourly limit, `targetId = 0`) now re-run the current rule engine on resend instead of failing with "original channel was deleted"
+- **SIM rule whitespace normalization**: `卡1`, `卡 1` and `卡 1 Annie` all match the same SIM label
+- **Log UI**: system skip entries are labeled "Skipped" and excluded from the failed count
+
 ## 2.1.6 (versionCode 12)
 
 - **Fallback safety**: only capture SMS arriving around service start, so an unreliable SMS-provider `_id` baseline can never replay older messages after an update or process restart
