@@ -40,6 +40,9 @@ class SmsObserverService : Service() {
     private val drainLock = Mutex()
     private val handler = Handler(Looper.getMainLooper())
     private var observer: ContentObserver? = null
+    // 只处理服务启动前后一小段时间内到达的短信，避免首次注册时把短信库里的历史短信补发一遍
+    @Volatile
+    private var startedAt = System.currentTimeMillis()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -55,6 +58,7 @@ class SmsObserverService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startedAt = System.currentTimeMillis()
         val prefs = Preferences(this)
         if (!prefs.observerFallbackEnabled) {
             stopSelf()
@@ -146,6 +150,8 @@ class SmsObserverService : Service() {
                 val body = c.getString(bodyIdx).orEmpty()
                 val timestamp = c.getLong(dateIdx)
                 if (sender.isBlank() || body.isBlank()) continue
+                // 历史短信（含 _id 乱序/基线偏低时扫到的旧记录）一律忽略
+                if (timestamp < startedAt - 30_000L) continue
                 if (System.currentTimeMillis() - timestamp > MAX_AGE_MS) continue
                 if (!SmsIngestGuard.isNew(SmsIngestGuard.keyOf(sender, body, timestamp))) continue
 

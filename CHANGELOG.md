@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.6 (versionCode 12)
+
+- **Fallback safety**: only capture SMS arriving around service start, so an unreliable SMS-provider `_id` baseline can never replay older messages after an update or process restart
+
 ## 2.1.5 (versionCode 11)
 
 - **SMS fallback capture**: a foreground service with a `ContentObserver` on the SMS provider feeds new inbox messages into the existing forwarding pipeline, so forwarding keeps working when MIUI/HyperOS drops `SMS_RECEIVED` broadcasts (`MIUI Permission Skip`, `Greezer Denial`)

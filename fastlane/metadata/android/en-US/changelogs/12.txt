@@ -1,0 +1,1 @@
+- Fallback safety: never replay older SMS when the provider id baseline is unreliable
