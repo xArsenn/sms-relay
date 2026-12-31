@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.provider.Telephony
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.github.xarsenn.smsrelay.data.PermissionWatchdog
 import com.github.xarsenn.smsrelay.data.Preferences
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,6 +29,9 @@ object SmsScanner {
 
     suspend fun scan(context: Context) = SCAN_LOCK.withLock {
         val app = context.applicationContext
+        // 每 30 秒扫描时顺带自检 MIUI 特殊权限，权限被 ROM 重置时立即告警（v2.3.0）
+        runCatching { PermissionWatchdog.check(app) }
+            .onFailure { Log.w(TAG, "permission watchdog failed", it) }
         val prefs = Preferences(app)
         if (!prefs.masterEnabled || !prefs.observerFallbackEnabled) return@withLock
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.READ_SMS) !=

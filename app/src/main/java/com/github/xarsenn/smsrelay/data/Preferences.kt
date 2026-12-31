@@ -57,6 +57,14 @@ class Preferences(context: Context) {
         get() = prefs.getLong("last_observed_sms_id", -1L)
         set(value) = prefs.edit().putLong("last_observed_sms_id", value).apply()
 
+    /** 上次权限自检时 MIUI 特殊权限（10018/10008）是否全部允许；null 表示尚未检查过 */
+    var miuiOpsAllowed: Boolean?
+        get() = prefs.getString("miui_ops_allowed", null)?.toBooleanStrictOrNull()
+        set(value) {
+            if (value == null) prefs.edit().remove("miui_ops_allowed").apply()
+            else prefs.edit().putString("miui_ops_allowed", value.toString()).apply()
+        }
+
     /** 兜底扫描已处理过的短信 _id：持久化去重，避免基线被污染时漏扫或重复转发 */
     fun getProcessedSmsIds(): Set<Long> = readKeyTimePairs("processed_sms_ids_json")
         .mapNotNull { it.first.toLongOrNull() }

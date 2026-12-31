@@ -1,7 +1,9 @@
 package com.github.xarsenn.smsrelay
 
+import com.github.xarsenn.smsrelay.data.PermissionWatchdog
 import com.github.xarsenn.smsrelay.data.Preferences
 import com.github.xarsenn.smsrelay.data.QuietHours
+import com.github.xarsenn.smsrelay.data.WatchdogAction
 import com.github.xarsenn.smsrelay.data.RuleEntity
 import com.github.xarsenn.smsrelay.data.RuleLogic
 import com.github.xarsenn.smsrelay.data.RuleMode
@@ -246,5 +248,19 @@ class ForwardingLogicTest {
         assertEquals(0, calibratedBoth.second)
         assertEquals(mapOf(1 to 1, 3 to 0), calibratedBoth.first)
         assertEquals(1, SimSlotMapper.resolve(calibratedBoth.first, 1, 1).second)
+    }
+
+    @Test
+    fun permissionWatchdogAlertsOnlyOnTransition() {
+        // 首次检查（prev=null）且权限正常：清掉可能残留的旧告警通知，无副作用
+        assertEquals(WatchdogAction.CLEAR, PermissionWatchdog.transition(null, true))
+        // 允许 → 允许 / 受限 → 受限：每 30 秒一轮，绝不能重复告警
+        assertEquals(WatchdogAction.NONE, PermissionWatchdog.transition(true, true))
+        assertEquals(WatchdogAction.NONE, PermissionWatchdog.transition(false, false))
+        // 允许 → 受限：立即告警（本次要防住的核心场景）
+        assertEquals(WatchdogAction.ALERT, PermissionWatchdog.transition(true, false))
+        assertEquals(WatchdogAction.ALERT, PermissionWatchdog.transition(null, false))
+        // 受限 → 允许：自动撤通知
+        assertEquals(WatchdogAction.CLEAR, PermissionWatchdog.transition(false, true))
     }
 }

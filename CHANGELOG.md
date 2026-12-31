@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0 (versionCode 17)
+
+- **Periodic MIUI permission watchdog**: MIUI can reset the "Notification SMS" (op 10018) and "Autostart" (op 10008) appops at any time — not only on app updates — silently dropping verification SMS. The existing permission check only ran at app start / UI open, so a mid-run reset went unnoticed while the service kept running. A watchdog now runs on every 30-second fallback scan: the moment either permission flips to restricted it posts a high-priority alert notification (tap to open app settings), and the notification auto-clears once permissions are restored
+- State transitions are persisted (`miui_ops_allowed`) so the alert fires exactly once per reset, not on every scan
+
 ## 2.2.1 (versionCode 16)
 
 - **Authoritative SIM slot detection**: `simLabelFor` now resolves `subId → slot` directly from `SubscriptionManager` instead of trusting a persisted map seeded by sorting-guessed legacy `known_subs_json`. When `subId` values are not ordered by physical slot (e.g. slot 0 = subId 3, slot 1 = subId 1), the old map silently swapped 卡 1 / 卡 2 on MIUI devices where `SMS_RECEIVED` broadcasts are dropped. The real slot now overwrites any stale mapping on every capture; the legacy sort-based migration is removed
