@@ -302,6 +302,31 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            // 配置备份存为文件（SAF）：重装 / 换机时比剪贴板更可靠
+            val saveConfigToFile = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    contentResolver.openOutputStream(uri)?.use { os ->
+                        os.write(vm.exportConfig().toByteArray(Charsets.UTF_8))
+                    } ?: error(tr("无法写入所选位置", "Cannot write to the selected location"))
+                    toast(tr("配置已保存为文件", "Config saved to file"))
+                }.onFailure { toast("${tr("导出失败", "Export failed")}：${it.message}") }
+            }
+            val loadConfigFromFile = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()?.let { json ->
+                    vm.importConfig(json) { msg ->
+                        toast(msg ?: tr("导入完成", "Import complete"))
+                    }
+                } ?: toast(tr("无法读取所选文件", "Cannot read the selected file"))
+            }
+
             LaunchedEffect(Unit) {
                 runCatching {
                     if (Build.VERSION.SDK_INT >= 33 &&
@@ -477,6 +502,16 @@ class MainActivity : FragmentActivity() {
                                             vm.importConfig(json) { msg ->
                                                 toast(msg ?: tr("导入完成", "Import complete"))
                                             }
+                                        },
+                                        onSaveConfigToFile = {
+                                            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                                                .format(java.util.Date())
+                                            saveConfigToFile.launch("sms-relay-config-$stamp.json")
+                                        },
+                                        onLoadConfigFromFile = {
+                                            loadConfigFromFile.launch(
+                                                arrayOf("application/json", "text/plain", "application/octet-stream")
+                                            )
                                         },
                                         onStatusAction = { action ->
                                             handleStatusAction(

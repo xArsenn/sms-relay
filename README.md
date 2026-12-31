@@ -1,14 +1,23 @@
-# 短信转发器 SmsRelay
+# 📱 短信转发器 SmsRelay
+
+[![Latest Release](https://img.shields.io/github/v/release/xArsenn/sms-relay?sort=semver&label=%E6%9C%80%E6%96%B0%E7%89%88&color=blue)](https://github.com/xArsenn/sms-relay/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/xArsenn/sms-relay/build-apk.yml?branch=main&label=CI)](https://github.com/xArsenn/sms-relay/actions/workflows/build-apk.yml)
+[![Release Build](https://img.shields.io/github/actions/workflow/status/xArsenn/sms-relay/release.yml?label=Release%20Build&color=teal)](https://github.com/xArsenn/sms-relay/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3ddc84)
+![Language](https://img.shields.io/badge/Kotlin-2.5-7f52ff)
 
 [English](README.en.md) · [隐私政策](PRIVACY.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [更新日志](CHANGELOG.md)
+
+> 🔽 **直接下载**：[Releases 最新版 APK](https://github.com/xArsenn/sms-relay/releases/latest) · 📖 **新用户看这里**：[快速开始](#-快速开始) · [MIUI 权限注意事项](#️-注意事项)
 
 Android 应用：把收到的短信按规则自动转发到**邮箱、企业微信群机器人/应用消息、钉钉、飞书、ntfy、Telegram、Bark、Server 酱、PushPlus、PushDeer** 或任意自定义 Webhook；同时支持**未接来电、低电量、开机**等设备事件转发。
 
 > 仅支持 Android。iOS 不允许第三方 App 读取短信。
 
-## 功能
+## ✨ 功能
 
-**可靠转发**
+**🔁 可靠转发**
 - 首次启动四步向导（权限 → 建通道 → 发测试 → 绑定规则），装完即可用
 - 收到短信立即写入 Room 待发队列，再由 WorkManager 后台派发；进程被杀、断网、免打扰都不丢短信
 - 免打扰时段结束后由系统闹钟（AlarmManager）定点补发，开机 / 时区变化自动恢复调度
@@ -20,7 +29,7 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 - 未接来电转发（通话记录权限 + 去重）、低电量预警（阈值与冷却时间）、开机恢复通知
 - 界面语言切换（跟随系统 / 中文 / English）与主题切换（跟随系统 / 浅色 / 深色）
 
-**规则引擎**
+**🧩 规则引擎**
 - 正则 / 包含两种匹配模式，支持发件人与正文条件及 AND / OR 组合
 - 排除关键字 / 正则（如「退订」「广告」）、单规则生效时段（支持跨午夜）与星期、规则分组
 - 一键套用常用模板（验证码 / 银行 / 物流）
@@ -28,13 +37,13 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 - 规则试跑器：输入模拟发件人和正文，不发送即预览命中规则与目标通道
 - 一条短信可命中多条规则并分发到多个通道
 
-**12 种通道**
+**📡 12 种通道**
 - 邮箱 SMTP（SSL / STARTTLS，AUTH PLAIN / LOGIN 自动协商，自定义主题模板）
 - 企业微信群机器人、企业微信应用消息（Token 缓存与自动刷新）、钉钉群机器人（加签）、飞书群机器人（签名校验）
 - ntfy、Telegram Bot、Bark（iOS 推送，音效/图标/分组/归档）、Server 酱、PushPlus、PushDeer
 - 自定义 Webhook（GET / POST、自定义请求头 + 自定义 JSON 请求体模板）
 
-**隐私与可迁移**
+**🔒 隐私与可迁移**
 - Android Keystore（AES-256-GCM）加密保存所有密码与机器人密钥，兼容旧版明文配置自动迁移；密钥失效时降级提示而不闪退
 - 验证码自动打码（可选，把 4~8 位验证码替换为 `*`）+ 自定义脱敏正则（如身份证号、手机号）
 - 运行状态自检：一键检查短信权限、通知权限、电池优化、精确闹钟、通道绑定与待发队列
@@ -43,12 +52,12 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 - 应用内更新先校验 Release 附件的 SHA-256 与 APK 签名证书，再交给系统安装器
 - 待发队列是唯一可信源：入队即安排精确闹钟兜底，不同用途的调度互不覆盖，各类拦截原因都会写入日志
 
-**消息模板**
+**📝 消息模板**
 - 默认模板**短信正文在前**，元信息在后：`{body}` + 分隔线 + 发件人 / 时间 / 设备 / SIM；升级时自动迁移未自定义的旧默认模板，设置页可一键恢复默认
 - 全局模板与通道独立模板，支持变量 `{sender}` `{body}` `{time}` `{device}` `{sim}` `{code}`（自动提取验证码，识别不到时为空串）
 - 自定义 Webhook 请求体支持 `{content}` `{sender}` `{body}` `{timestamp}` `{device}` `{sim}` `{code}`
 
-## 快速开始
+## 🚀 快速开始
 
 1. 包名已改为 `com.github.xarsenn.smsrelay`；**若已安装 1.x 版本，需先卸载旧版再安装新版**（Android 不允许跨包名覆盖升级）
 2. 用支持 AGP 9.5 的 **Android Studio** 打开本目录（需 **JDK 17** + Android SDK Platform 37.1 + build-tools 36.0.0），首次同步会自动下载 Gradle 9.9.4
@@ -58,7 +67,7 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 5. 到「通道」页添加至少一个目标，点「发送测试」验证
 6. 到「规则」页确认「转发全部短信」规则已勾选目标通道（或新建过滤规则）
 
-## 各通道配置方法
+## 📡 各通道配置方法
 
 ### 企业微信群机器人
 群设置 → 群机器人 → 添加机器人 → 复制 Webhook 地址（`https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...`）。填入「Webhook URL」即可，无需密钥。
@@ -101,7 +110,7 @@ Android 应用：把收到的短信按规则自动转发到**邮箱、企业微�
 
 发件人留空时默认与账号一致；收件人可填多个，用逗号分隔。
 
-## 技术结构
+## 🏗️ 技术结构
 
 ```
 app/src/main/java/com/github/xarsenn/smsrelay/
@@ -137,7 +146,7 @@ app/src/test/java/               # JUnit 单元测试（脱敏、验证码、免
 
 技术栈：Kotlin 2.5（AGP 9.5 内置）+ Jetpack Compose (Material 3) + Room 2.8 + WorkManager 2.12 + OkHttp 4.12，`compileSdk 37.1` / `minSdk 26`，无后端、无第三方中转。
 
-## 测试与构建
+## 🧪 测试与构建
 
 ```bash
 ./gradlew testDebugUnitTest assembleDebug
@@ -145,21 +154,21 @@ app/src/test/java/               # JUnit 单元测试（脱敏、验证码、免
 
 CI 在每次 push / PR 时都会运行单元测试并编译 Debug APK。
 
-## 注意事项
+## ⚠️ 注意事项
 
 - **Google Play 政策**：Play 对 `RECEIVE_SMS` 权限限制严格，面向公众上架可能被拒；个人自用或企业内部分发（sideload / 内部应用市场）不受影响。
 - **国产 Rom 保活**：MIUI / ColorOS / HarmonyOS 等可能拦截后台广播与闹钟，务必关闭电池优化并允许自启动、后台运行。双卡手机建议实测广播行为。
 - **验证码短信**：默认会对 4~8 位验证码打码，但转发验证码到群里仍有账号安全风险，建议用「正文正则」或「发件人白名单」只转发需要的短信，或开启「隐藏短信正文」。
 - **免打扰说明**：短信先落库为待发队列，免打扰时段结束后由系统闹钟补发，不消耗去重与限流配额；实际恢复时间取决于系统省电策略。
 
-## 分发与政策说明
+## 📦 分发与政策说明
 
 - **Google Play**：`RECEIVE_SMS` 属短信权限组，Play 要求应用先被设为默认短信/助理处理程序并提交权限声明表单，本项目以侧载 / F-Droid 分发为主。
 - **Play Protect**：从浏览器、IM 或文件管理器安装声明 `RECEIVE_SMS` 的 APK 可能被自动拦截；通过 F-Droid 客户端安装不受该「互联网旁加载」规则影响。
 - **Android 16 QPR2**：对非默认应用，含 SMS Retriever 哈希的短信会被延迟约 3 小时投递。
 - 仓库已按 Fastlane 结构准备 `fastlane/metadata/android/en-US/` 元数据，便于后续提交 F-Droid。
 
-## 云端自动编译与发版
+## ⚙️ 云端自动编译与发版
 
 - `.github/workflows/build-apk.yml`：推送到 `main`、提 PR 或手动触发时，运行单元测试并编译 Debug APK；若配置了仓库 Secrets（`SMSRELAY_KEYSTORE_BASE64` / `SMSRELAY_KEYSTORE_PASSWORD` / `SMSRELAY_KEY_ALIAS` / `SMSRELAY_KEY_PASSWORD`），同时产出正式签名 Release APK
 - `.github/workflows/release.yml`：推送 `v*` 标签时自动创建 GitHub Release，优先附正式签名 Release APK（无密钥时回退 Debug APK）

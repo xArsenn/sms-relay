@@ -41,6 +41,8 @@ fun SettingsScreen(
     onRequestBatteryOptimization: () -> Unit,
     onExportConfig: () -> Unit,
     onImportConfig: (String) -> Unit,
+    onSaveConfigToFile: () -> Unit = {},
+    onLoadConfigFromFile: () -> Unit = {},
     onStatusAction: (StatusAction) -> Unit,
     onCheckStatus: ((List<StatusCheck>) -> Unit) -> Unit,
     onAppearanceChanged: () -> Unit,
@@ -436,6 +438,15 @@ fun SettingsScreen(
                     }
                     OutlinedButton(onClick = { showImport = true }, modifier = Modifier.weight(1f)) {
                         Text(tr("导入配置", "Import"))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onSaveConfigToFile, modifier = Modifier.weight(1f)) {
+                        Text(tr("存为文件", "Save to file"))
+                    }
+                    OutlinedButton(onClick = onLoadConfigFromFile, modifier = Modifier.weight(1f)) {
+                        Text(tr("从文件导入", "Load from file"))
                     }
                 }
             }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.0 (versionCode 18)
+
+- **Config backup as a file**: the existing JSON backup (clipboard export / paste import) now also supports saving to a user-chosen `.json` file via the system file picker and restoring from a file — the reliable path for reinstalling the app, reconfiguring after disabling MIUI optimization, or migrating to a new phone. Secrets stay redacted on export and are restored from matching local channels on import
+- README: badges, section icons and quick links
+
 ## 2.3.0 (versionCode 17)
 
 - **Periodic MIUI permission watchdog**: MIUI can reset the "Notification SMS" (op 10018) and "Autostart" (op 10008) appops at any time — not only on app updates — silently dropping verification SMS. The existing permission check only ran at app start / UI open, so a mid-run reset went unnoticed while the service kept running. A watchdog now runs on every 30-second fallback scan: the moment either permission flips to restricted it posts a high-priority alert notification (tap to open app settings), and the notification auto-clears once permissions are restored
