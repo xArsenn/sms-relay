@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.github.xarsenn.smsrelay.ui.I18n
 
@@ -24,6 +25,8 @@ data class StatusCheck(
 
 /** 一键自检：找出国产 Rom / 系统权限导致的转发失效原因 */
 object StatusDiagnostics {
+    private const val TAG = "SmsRelayStatus"
+
     fun exactAlarmGranted(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
@@ -32,14 +35,36 @@ object StatusDiagnostics {
      * 读取 MIUI 自定义 appop；非 MIUI 设备或无该 op 时返回 null。
      * 仅 MODE_ALLOWED(0) / MODE_DEFAULT(3) 视为完全允许；MODE_FOREGROUND(4) 等
      * 表示「仅前台允许 / 后台受限」，后台短信广播仍可能被系统丢弃。
+     *
+     * AppOpsManager 没有 checkOperation 方法（那是 IAppOpsService 的），旧版反射必然
+     * NoSuchMethodException 后静默按「允许」处理。这里按各 Android 版本实际存在的
+     * 方法签名逐个尝试：int 签名优先，MIUI op 字符串名（如 "MIUIOP"）兜底。
      */
-    private fun miuiOpMode(context: Context, code: Int): Int? = runCatching {
+    private fun miuiOpMode(context: Context, code: Int): Int? {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) ?: return null
-        val check = ops.javaClass.getMethod(
-            "checkOperation", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java
+        val uid = Process.myUid()
+        val pkg = context.packageName
+        val candidates = listOf(
+            Triple("checkOpNoThrow", arrayOf(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java), arrayOf(code, uid, pkg)),
+            Triple("checkOp", arrayOf(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java), arrayOf(code, uid, pkg)),
+            Triple("unsafeCheckOpNoThrow", arrayOf(String::class.java, Int::class.javaPrimitiveType, String::class.java), arrayOf("MIUIOP", uid, pkg)),
+            Triple("checkOpNoThrow", arrayOf(String::class.java, Int::class.javaPrimitiveType, String::class.java), arrayOf("MIUIOP", uid, pkg))
         )
-        check.invoke(ops, code, Process.myUid(), context.packageName) as? Int
-    }.getOrNull()
+        for ((name, types, args) in candidates) {
+            val result = runCatching {
+                val method = ops.javaClass.getMethod(name, *types)
+                method.invoke(ops, *args) as? Int
+            }.onFailure {
+                Log.d(TAG, "appop probe $name(${types.joinToString()}) unavailable: ${it.javaClass.simpleName}")
+            }.getOrNull()
+            if (result != null) {
+                Log.d(TAG, "appop $code mode=$result via $name")
+                return result
+            }
+        }
+        Log.w(TAG, "no usable AppOpsManager check method found; treating op $code as unknown")
+        return null
+    }
 
     private fun miuiOpAllowed(context: Context, code: Int): Boolean {
         val mode = miuiOpMode(context, code) ?: return true
